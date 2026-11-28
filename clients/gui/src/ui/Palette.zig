@@ -94,6 +94,8 @@ pub const Action = union(enum) {
     /// Replace a daemon with the newer build waiting: the host's id
     /// (the daemon's), or maxInt for the local daemon.
     upgrade: u32,
+    /// Restart the local daemon, whatever its build, keeping its layout.
+    restart,
     /// Run a key binding's action on the focused pane.
     binding: binding.Action,
     /// Click a control, as the row's button of that part would.

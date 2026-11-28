@@ -399,6 +399,8 @@ pub const Confirm = struct {
         /// Replacing a daemon with a newer build: the host's id, or
         /// null for the local one.
         upgrade: ?u32,
+        /// Restarting the local daemon as the build it is.
+        restart,
     },
     dialog: Dialog,
     title: [TextField.max_len + 32]u16 = undefined,
@@ -1770,8 +1772,36 @@ fn askUpgrade(self: *App, host: ?u32) void {
     self.markDirty();
 }
 
+/// Ask before restarting the local daemon: as an upgrade, the programs
+/// in its panes end; the layout and shells come back.
+fn askRestart(self: *App) void {
+    self.cancelConnect();
+    self.cancelRename();
+    self.closeConfirm();
+    self.closePalette();
+    self.closeMenu();
+    self.mode = .{ .confirm = .{ .about = .restart, .dialog = undefined } };
+    const c = &self.mode.confirm;
+    const title = L("Restart squish?");
+    @memcpy(c.title[0..title.len], title);
+    const text = L("Its panes come back where they were, but the programs running in them end.");
+    @memcpy(c.text[0..text.len], text);
+    c.dialog = .{
+        .icon = .warning,
+        .danger = true,
+        .title = c.title[0..title.len],
+        .text = c.text[0..text.len],
+    };
+    c.dialog.addButton(.{ .label = L("Cancel"), .action = .cancel, .style = .primary });
+    c.dialog.addButton(.{ .label = L("Restart"), .action = .accept, .style = .danger });
+    c.dialog.focus = .{ .button = 0 };
+    _ = self.ui.setHover(.none);
+    self.resetBlink();
+    self.markDirty();
+}
+
 /// Replace the daemon (host `host`'s, or the local one) with the newer
-/// build, as the dialog agreed.
+/// build, or restart the local one, as the dialog agreed.
 fn upgradeNow(self: *App, host: ?u32) void {
     const conn = self.daemon orelse return;
     if (conn.isLost()) return;
@@ -1824,6 +1854,7 @@ fn confirmAction(self: *App, action: Dialog.Action) void {
     switch (about) {
         .kill => |ws| if (action == .accept) if (self.workspaceEntry(ws)) |w| w.conn.killWorkspace(w.id),
         .upgrade => |host| if (action == .accept) self.upgradeNow(host),
+        .restart => if (action == .accept) self.upgradeNow(null),
         .permission => |id| {
             // Closed first, which would deny.
             self.mode = .terminal;
@@ -1845,7 +1876,7 @@ fn closeConfirm(self: *App) void {
     };
     self.mode = .terminal;
     switch (c.about) {
-        .kill, .upgrade => {},
+        .kill, .upgrade, .restart => {},
         .permission => |id| if (self.findSession(id)) |f| self.shell.webAnswer(f.s, .dismiss),
     }
     _ = self.ui.setHover(.none);
@@ -1860,7 +1891,7 @@ fn confirmStillAsks(self: *App) bool {
         else => return true,
     };
     const id = switch (c.about) {
-        .kill, .upgrade => return true,
+        .kill, .upgrade, .restart => return true,
         .permission => |id| id,
     };
     const f = self.findSession(id) orelse return false;
@@ -4743,6 +4774,7 @@ fn choosePalette(self: *App, i: usize) void {
             if (w.shown) self.activateWorkspace(w) else self.showWorkspace(key);
         },
         .upgrade => |h| self.askUpgrade(if (h == std.math.maxInt(u32)) null else h),
+        .restart => self.askRestart(),
         .open_workspace => |def| if (self.daemon) |conn| if (!conn.isLost() and def < self.workspace_defs.len) {
             conn.openDefined(self.workspace_defs[def]) catch |err| log.err("opening workspace {f} failed: {}", .{ std.unicode.fmtUtf16Le(self.workspace_defs[def]), err });
             self.activate_new = conn;
@@ -5072,6 +5104,7 @@ fn paletteCommands(self: *App, p: *Palette) Allocator.Error!void {
     }
     if (self.daemon) |conn| if (!conn.isLost()) {
         try p.add(.{ .label = L("Reload config"), .icon = .rotate_cw, .section = .command, .action = .reload_config });
+        try p.add(.{ .label = L("Restart squish"), .detail = L("panes come back, their programs end"), .icon = .rotate_cw, .section = .command, .action = .restart });
         // init.lua's workspaces not open on the local daemon.
         for (self.workspace_defs, 0..) |name, i| {
             const open = for (self.workspaces.items) |w| {

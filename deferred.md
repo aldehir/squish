@@ -336,8 +336,9 @@ connecting fails and the stand-in says why; ssh.exe in a local tab
 still reaches the host. A dropped connection leaves its panes saying
 so; the host's button reconnects, reattaches, and replaces them.
 
-- **A daemon that goes** (a crash, or `squish upgrade` replacing it)
-  comes back from `model.json`: the same workspaces, tabs, and ids,
+- **A daemon that goes** (a crash, `squish upgrade` replacing it, or
+  the palette's Restart squish, which is the local daemon's only: a
+  host's has no restart as the build it is) comes back from `model.json`: the same workspaces, tabs, and ids,
   each pane relaunched with its command in the directory its shell
   last reported. The programs that ran in them are gone, but for one
   that reported how to start it again (below); the pane's first line
