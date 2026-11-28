@@ -35,7 +35,10 @@ func shellIntegrationCommand() *cobra.Command {
 			"    if ($env:SQUISH_EXE) { & $env:SQUISH_EXE shell-integration powershell | Out-String | Invoke-Expression }\n\n" +
 			"Bash reports at each prompt, so a cd in a script that ends without one\n" +
 			"goes unreported; zsh reports the change itself. PowerShell's hook wraps\n" +
-			"the prompt function, so it must come after whatever else defines it.",
+			"the prompt function, so it must come after whatever else defines it.\n\n" +
+			"In bash and zsh it is also what resumes a program in a pane the daemon\n" +
+			"restored (squish resume): the shell runs it at its first prompt. Without\n" +
+			"the line, such a pane comes back as a shell that says what to run.",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: []string{"bash", "zsh", "powershell"},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -85,6 +88,11 @@ func writeShellIntegration(w io.Writer, root *cobra.Command, shell string) error
 // (pwdPath). Each guards against being evaluated twice in one shell.
 // PowerShell's uses OSC 9;9 (ConEmu's, Windows Terminal's convention),
 // a bare quoted path.
+//
+// bash and zsh also run `squish resume` at the first prompt of a shell
+// the daemon restored with something to resume (SQUISH_RESUME), last of
+// the prompt's hooks, so the program starts in the shell as it would
+// from a typed line. PowerShell is started to run it and needs no hook.
 const bashHook = `# squish shell integration for bash
 if [[ -z "$__squish_integration" && "$-" == *i* ]]; then
   __squish_integration=1
@@ -100,6 +108,19 @@ if [[ -z "$__squish_integration" && "$-" == *i* ]]; then
   else
     PROMPT_COMMAND="__squish_report_pwd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
   fi
+  if [[ -n "$SQUISH_RESUME" ]]; then
+    __squish_resume() {
+      if [[ -n "$SQUISH_RESUME" ]]; then
+        unset SQUISH_RESUME
+        "$SQUISH_EXE" resume
+      fi
+    }
+    if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+      PROMPT_COMMAND+=(__squish_resume)
+    else
+      PROMPT_COMMAND="$PROMPT_COMMAND"$'\n'"__squish_resume"
+    fi
+  fi
 fi
 `
 
@@ -111,6 +132,14 @@ if [[ -z "$__squish_integration" && -o interactive ]]; then
   add-zsh-hook chpwd __squish_report_pwd
   add-zsh-hook precmd __squish_report_pwd
   __squish_report_pwd
+  if [[ -n "$SQUISH_RESUME" ]]; then
+    __squish_resume() {
+      add-zsh-hook -d precmd __squish_resume
+      unset SQUISH_RESUME
+      "$SQUISH_EXE" resume
+    }
+    add-zsh-hook precmd __squish_resume
+  fi
 fi
 `
 

@@ -95,6 +95,7 @@ const (
 	PaneWrite       = "pane.write"
 	PaneText        = "pane.text"
 	PaneInfo        = "pane.info"
+	PaneResume      = "pane.resume"
 	PaneNavigate    = "pane.navigate"
 	PaneVisited     = "pane.visited"
 	Subscribe       = "subscribe"
@@ -657,6 +658,25 @@ type PaneDesc struct {
 	// Status is what the pane's programs report doing (OSC 7501),
 	// oldest update first.
 	Status []StatusRecord `json:"status,omitempty"`
+	// Resume is what a program in the pane said starts it again (OSC
+	// 7577), which a daemon restoring the pane runs.
+	Resume *ResumeDesc `json:"resume,omitempty"`
+}
+
+// ResumeDesc is a pane's resume record: the command, an argument an
+// element, the directory it runs in ("" for the pane's own), and the
+// process that reported it.
+type ResumeDesc struct {
+	Argv []string `json:"argv"`
+	Cwd  string   `json:"cwd,omitempty"`
+	PID  uint32   `json:"pid"`
+}
+
+// PaneResumeResult is what a restored pane is to resume, for `squish
+// resume` to run there; no argv if it has nothing, or was asked before.
+type PaneResumeResult struct {
+	Argv []string `json:"argv,omitempty"`
+	Cwd  string   `json:"cwd,omitempty"`
 }
 
 // StatusRecord is one program status record: its id (empty for the

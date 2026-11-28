@@ -49,6 +49,8 @@ type Pane struct {
 	// again (state.go).
 	asked string
 	env   map[string]string
+	// The token its programs sign resume reports with; "" takes none.
+	token string
 
 	// The tab it's in. Guarded by the server's lock.
 	tab *tab
@@ -63,8 +65,22 @@ type Pane struct {
 	// terminal's frame source has them.
 	copyKeys string
 	status   programStatus
-	done     bool
-	fr       framing
+	// What a program said resumes it (resume.go), which model.json
+	// keeps; the pid and time of the last report taken; whether
+	// watchResume runs; and, in a restored pane, what it is to resume,
+	// until `squish resume` takes it.
+	resume     *ModelResume
+	resumeLast struct {
+		pid  uint32
+		time int64
+	}
+	resumeWatched bool
+	pending       *ModelResume
+	// The pane was relaunched to resume its own command: `squish resume`
+	// in its place.
+	resumedOwn bool
+	done       bool
+	fr         framing
 	// What the terminal answered its program since the last take, for
 	// the child: written outside the lock (writeReplies).
 	replies []byte
@@ -119,6 +135,7 @@ func newPane(srv *Server, id PaneID, command string, size Size, p pty.Pty, term 
 			pn.events = append(pn.events, paneEvent{rpc.EvPaneBell, rpc.PaneBellParams{ID: pn.id}})
 		},
 		ClipboardWrite: func(text []byte) { pn.notify(&Notice{Kind: NoticeClipboard, Text: string(text)}) },
+		Resume:         pn.resumeReport,
 	})
 	pn.startFraming()
 	return pn
@@ -505,6 +522,9 @@ func (p *Pane) desc() rpc.PaneDesc {
 	if !p.done {
 		d.Title, _ = p.term.Title()
 		d.Pwd, _ = p.term.Pwd()
+		if r := p.resume; r != nil {
+			d.Resume = &rpc.ResumeDesc{Argv: r.Argv, Cwd: r.Cwd, PID: r.PID}
+		}
 	}
 	return d
 }

@@ -231,6 +231,18 @@ func (c *Config) HostProxy() bool {
 	return true
 }
 
+// Resume is settings.resume.enabled, and whether the file set it:
+// whether panes take programs' resume reports (OSC 7577) and a restored
+// pane runs what its program reported. Left unset, the daemon decides.
+func (c *Config) Resume() (on, set bool) {
+	if r, ok := c.settings.RawGetString("resume").(*glua.LTable); ok {
+		if v, ok := r.RawGetString("enabled").(glua.LBool); ok {
+			return bool(v), true
+		}
+	}
+	return true, false
+}
+
 // Invocation says what to run: the action Name with Args (a JSON
 // object), or the function binding Lua; for Pane (none if zero); from
 // Origin.

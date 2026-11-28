@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 )
 
 // term is the TERM children get.
@@ -125,6 +126,14 @@ func (p *unixPty) Wait() (uint32, error) {
 }
 
 func (p *unixPty) PID() uint32 { return uint32(p.cmd.Process.Pid) }
+
+// Owns says whether pid is a process of the child's session, which the
+// child leads: one it started, that hasn't left for a session of its
+// own.
+func (p *unixPty) Owns(pid uint32) bool {
+	sid, err := unix.Getsid(int(pid))
+	return err == nil && sid == p.cmd.Process.Pid
+}
 
 // Close hangs up on the child's session, as closing a terminal does, and
 // kills it if it's still there after killGrace.

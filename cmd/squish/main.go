@@ -27,6 +27,7 @@ import (
 	"github.com/aldehir/squish/internal/config"
 	"github.com/aldehir/squish/internal/daemon"
 	"github.com/aldehir/squish/internal/pty"
+	"github.com/aldehir/squish/internal/resume"
 	"github.com/aldehir/squish/internal/rpc"
 	"github.com/aldehir/squish/internal/vt"
 )
@@ -61,7 +62,7 @@ func newCommand() *cobra.Command {
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "print results as JSON, as the daemon replies")
 	root.AddCommand(serveCommand(), stopCommand(), connectCommand(), lsCommand(), wsCommand(), tabCommand(),
 		paneCommand(), doCommand(), actionsCommand(), scriptsCommand(), configCommand(), callCommand(), skillCommand(),
-		shellIntegrationCommand(), upgradeCommand())
+		shellIntegrationCommand(), upgradeCommand(), resumeCommand())
 	root.AddCommand(hostCommands()...)
 	root.AddCommand(topicCommands()...)
 	root.SetHelpCommand(helpCommand(root))
@@ -85,9 +86,14 @@ func serveCommand() *cobra.Command {
 			"tabs, and what each pane runs and where. A daemon that starts and finds one\n" +
 			"(after a crash, or after squish upgrade stopped the last one) restores it under\n" +
 			"the same ids, each pane relaunched: its command in the directory its shell\n" +
-			"last reported. The programs don't come back; the pane's first line says so.",
+			"last reported. The programs don't come back, but for one that reported how\n" +
+			"to start it again (squish resume); the pane's first line says which.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// A daemon started from a pane isn't that pane's program: its
+			// panes get tokens of their own, or none.
+			os.Unsetenv(resume.TokenEnv)
+			os.Unsetenv("SQUISH_RESUME")
 			out := os.Stderr
 			if logPath != "" {
 				if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
@@ -913,7 +919,7 @@ func paneCommand() *cobra.Command {
 		},
 	}, &cobra.Command{
 		Use:   "info [pane]",
-		Short: "Describe a pane (this one, by default): its command, title, size, and program status",
+		Short: "Describe a pane (this one, by default): its command, title, size, program status, and what it would resume",
 		Long: "Describes a pane. A pane that moved tabs is found under the id it had too,\n" +
 			"and described under the id it has now. Without a pane, the one this console\n" +
 			"runs in ($SQUISH_PANE).",
@@ -940,6 +946,12 @@ func paneCommand() *cobra.Command {
 				d.ID, d.Command, d.Title, d.Pwd, d.Cols, d.Rows, d.PID, time.UnixMilli(d.Created).Format(time.RFC3339))
 			for _, r := range d.Status {
 				fmt.Fprintf(w, "status\t%q state %d progress %d\n", r.ID, r.State, r.Progress)
+			}
+			if r := d.Resume; r != nil {
+				fmt.Fprintf(w, "resume\t%s\n", resume.Display(r.Argv))
+				if r.Cwd != "" {
+					fmt.Fprintf(w, "resume in\t%s\n", r.Cwd)
+				}
 			}
 			return w.Flush()
 		},

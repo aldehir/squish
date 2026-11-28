@@ -24,6 +24,7 @@ import (
 
 	"github.com/aldehir/squish/internal/config"
 	"github.com/aldehir/squish/internal/pty"
+	"github.com/aldehir/squish/internal/resume"
 	"github.com/aldehir/squish/internal/rpc"
 	"github.com/aldehir/squish/internal/vt"
 )
@@ -407,16 +408,7 @@ func (s *Server) startPane(id PaneID, spec *rpc.PaneSpec, size Size) (*started, 
 	if spec.Kind == rpc.PaneBrowser {
 		return &started{id: id, spec: spec}, nil
 	}
-	// The config's shell, if it names one, is run as given; the
-	// platform's default is the pty's to pick, and named for the pane.
-	command := spec.Command
-	if command == "" {
-		command = s.shellCommand()
-	}
-	run := command
-	if command == "" {
-		command = pty.DefaultCommand()
-	}
+	command, run := s.paneCommand(spec)
 	if size.Cols == 0 || size.Rows == 0 {
 		size.Cols, size.Rows = defaultSize.Cols, defaultSize.Rows
 	}
@@ -428,16 +420,24 @@ func (s *Server) startPane(id PaneID, spec *rpc.PaneSpec, size Size) (*started, 
 		term.Close()
 		return nil, err
 	}
+	env := paneEnv(id, spec)
+	// The token a program signs its resume reports with (resume.go): the
+	// pane's own, new each time it starts.
+	var token string
+	if s.resumeEnabled() {
+		token = resume.NewToken()
+		env[resume.TokenEnv] = token
+	}
 	opts := pty.Options{
 		Command: run,
 		Dir:     spec.Cwd,
-		Env:     paneEnv(id, spec),
+		Env:     env,
 		Cols:    size.Cols,
 		Rows:    size.Rows,
 		Width:   uint32(size.Cols) * size.CellW,
 		Height:  uint32(size.Rows) * size.CellH,
 	}
-	st := &started{id: id, spec: spec, command: command, run: run, size: size, term: term}
+	st := &started{id: id, spec: spec, command: command, run: run, size: size, term: term, token: token}
 	p, err := s.spawn(opts)
 	if err != nil {
 		term.Close()
@@ -445,6 +445,22 @@ func (s *Server) startPane(id PaneID, spec *rpc.PaneSpec, size Size) (*started, 
 	}
 	st.pty = p
 	return st, nil
+}
+
+// paneCommand is what a terminal's spec runs: command names it for the
+// pane, and run is what the pty is given, "" for its default shell. The
+// config's shell, if it names one, is run as given; the platform's
+// default is the pty's to pick.
+func (s *Server) paneCommand(spec *rpc.PaneSpec) (command, run string) {
+	command = spec.Command
+	if command == "" {
+		command = s.shellCommand()
+	}
+	run = command
+	if command == "" {
+		command = pty.DefaultCommand()
+	}
+	return command, run
 }
 
 func (s *Server) list() *rpc.WorkspaceListResult {

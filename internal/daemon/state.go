@@ -19,8 +19,9 @@ import (
 // with save). A daemon starting with a model.json restores it: the same
 // ids, the same layout, and every terminal pane relaunched with its
 // command in the directory its shell last reported, as tmux-resurrect
-// does. The programs that ran in them don't come back; the first line of
-// each restored pane says so.
+// does. The programs that ran in them don't come back, but for one that
+// said how to start it again (resume.go); the first line of each
+// restored pane says which.
 
 // Model is model.json.
 type Model struct {
@@ -62,8 +63,8 @@ type ModelTab struct {
 
 // ModelPane is what relaunches a pane: a terminal's command as it was
 // asked for ("" for the shell), its environment, and the directory its
-// shell last reported (none if it never did, or it's another host's);
-// a browser's url and title.
+// shell last reported (none if it never did, or it's another host's),
+// and what a program in it said resumes it; a browser's url and title.
 type ModelPane struct {
 	ID      rpc.PaneID        `json:"id"`
 	Kind    rpc.PaneKind      `json:"kind,omitempty"`
@@ -74,6 +75,7 @@ type ModelPane struct {
 	Size    Size              `json:"size,omitzero"`
 	URL     string            `json:"url,omitempty"`
 	Title   string            `json:"title,omitempty"`
+	Resume  *ModelResume      `json:"resume,omitempty"`
 }
 
 // ModelHost keeps a host's id and destination, so a window's grouping
@@ -197,6 +199,10 @@ func (p *Pane) model() ModelPane {
 	if !p.done {
 		pwd, _ := p.term.Pwd()
 		m.Cwd = pwdPath(pwd, localHost())
+		if p.resume != nil {
+			r := *p.resume
+			m.Resume = &r
+		}
 	}
 	return m
 }
@@ -269,6 +275,15 @@ func (s *Server) clearState() {
 // new one, however familiar the prompt.
 const restoreBanner = "\x1b[0m[squish restarted; this pane was relaunched]\r\n"
 
+// resumeBanner is that line for a pane whose program said how to start
+// it again: the command, as resume.Display shows it.
+const resumeBanner = "\x1b[0m[squish restarted; resuming: %s]\r\n"
+
+// resumeHookBanner is the line where the shell's integration is what
+// runs the command (squish shell-integration), which the daemon can't
+// tell is there.
+const resumeHookBanner = "\x1b[0m[squish restarted; resuming: %s (squish resume, if it doesn't start)]\r\n"
+
 // restore rebuilds the structure in m with the same ids and relaunches
 // every pane: a terminal's command in the directory its shell last
 // reported (home, if that's gone), a browser at its url. A pane that
@@ -317,6 +332,7 @@ func (s *Server) restore(m *Model) {
 	s.restoreHostsLocked(m.Hosts)
 	s.mu.Unlock()
 	s.log.Info("restoring", "workspaces", len(m.Workspaces), "panes", len(pend), "from", m.Build.ID)
+	s.spendResumes(m)
 
 	type restored struct {
 		t  *tab
@@ -373,22 +389,33 @@ func (s *Server) restore(m *Model) {
 // banner as its terminal's first line. A browser needs nothing started.
 func (s *Server) relaunch(mp ModelPane) (*started, error) {
 	spec := &rpc.PaneSpec{Kind: mp.Kind, URL: mp.URL, Command: mp.Command, Env: mp.Env}
+	launch, banner := spec, restoreBanner
+	var rec *ModelResume
 	if mp.Kind == rpc.PaneTerminal {
 		// A shell can be in a directory that's gone: start it at home.
-		if fi, err := os.Stat(mp.Cwd); mp.Cwd != "" && err == nil && fi.IsDir() {
+		if mp.Cwd != "" && isDir(mp.Cwd) {
 			spec.Cwd = mp.Cwd
+		}
+		// What starts differs from what the pane is, and is kept as, when
+		// a program in it is to resume.
+		if launch, rec, banner = s.resumeLaunch(mp, spec); rec == nil {
+			launch, banner = spec, restoreBanner
 		}
 	}
 	size := mp.Size
 	if size.Cols == 0 || size.Rows == 0 {
 		size.Cols, size.Rows = defaultSize.Cols, defaultSize.Rows
 	}
-	st, err := s.startPane(mp.ID, spec, size)
+	st, err := s.startPane(mp.ID, launch, size)
 	if err != nil {
 		return nil, err
 	}
+	if rec != nil {
+		st.spec, st.pending = spec, rec
+		st.command, st.run = s.paneCommand(spec)
+	}
 	if st.term != nil {
-		st.term.Write([]byte(restoreBanner))
+		st.term.Write([]byte(banner))
 	}
 	st.title = mp.Title
 	if mp.Created != 0 {

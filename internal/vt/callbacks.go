@@ -48,6 +48,11 @@ type Events struct {
 	// 5522): its text, or empty to clear it. Only the last write of a
 	// Write is delivered. The slice is only valid during the call.
 	ClipboardWrite func(text []byte)
+
+	// Resume carries each program resume report (OSC 7577) that came
+	// whole: its body, what follows "7577;", unchecked. The slice is
+	// only valid during the call.
+	Resume func(body []byte)
 }
 
 // StatusState is a program status report's state, numbered as
@@ -92,7 +97,17 @@ type pending struct {
 	// The last clipboard write, if hasClipboard.
 	clipboard    []byte
 	hasClipboard bool
+	// Program resume reports' bodies, in order.
+	resume [][]byte
 }
+
+// resumePrefix starts the content of a program resume report.
+const resumePrefix = "7577;"
+
+// UnknownLimit is how many bytes of a sequence libghostty-vt doesn't
+// implement it keeps for goUnknownSequence: what its parser holds
+// without allocating, and the longest program resume report.
+const UnknownLimit = 2048
 
 // Primary and secondary device attributes, as squish answers them:
 // libghostty-vt's defaults (VT220, ANSI color).
@@ -164,12 +179,25 @@ func goSize(_ C.GhosttyTerminal, ud unsafe.Pointer, out *C.GhosttySizeReportSize
 //export goUnknownSequence
 func goUnknownSequence(_ C.GhosttyTerminal, ud unsafe.Pointer, seq *C.GhosttyTerminalUnknownSequence) {
 	t := termOf(ud)
-	if t == nil || seq.tag != C.GHOSTTY_TERMINAL_UNKNOWN_SEQUENCE_MODE {
+	if t == nil {
 		return
 	}
 	// cgo sees the value union as bytes.
-	m := (*C.GhosttyTerminalUnknownModeSequence)(unsafe.Pointer(&seq.value))
-	t.pend.modes = append(t.pend.modes, Mode{uint16(m.mode), bool(m.ansi), bool(m.enabled)})
+	switch seq.tag {
+	case C.GHOSTTY_TERMINAL_UNKNOWN_SEQUENCE_MODE:
+		m := (*C.GhosttyTerminalUnknownModeSequence)(unsafe.Pointer(&seq.value))
+		t.pend.modes = append(t.pend.modes, Mode{uint16(m.mode), bool(m.ansi), bool(m.enabled)})
+	case C.GHOSTTY_TERMINAL_UNKNOWN_SEQUENCE_OSC:
+		// A report cut short is no report.
+		o := (*C.GhosttyTerminalUnknownOscSequence)(unsafe.Pointer(&seq.value))
+		if o.truncated || o.content.len <= C.size_t(len(resumePrefix)) {
+			return
+		}
+		content := unsafe.Slice((*byte)(unsafe.Pointer(o.content.ptr)), int(o.content.len))
+		if string(content[:len(resumePrefix)]) == resumePrefix {
+			t.pend.resume = append(t.pend.resume, bytes.Clone(content[len(resumePrefix):]))
+		}
+	}
 }
 
 //export goSemanticPrompt
@@ -308,5 +336,10 @@ func (t *Terminal) deliver() {
 	}
 	if p.hasClipboard && t.events.ClipboardWrite != nil {
 		t.events.ClipboardWrite(p.clipboard)
+	}
+	for _, body := range p.resume {
+		if t.events.Resume != nil {
+			t.events.Resume(body)
+		}
 	}
 }

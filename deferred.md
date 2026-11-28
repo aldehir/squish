@@ -339,13 +339,43 @@ so; the host's button reconnects, reattaches, and replaces them.
 - **A daemon that goes** (a crash, or `squish upgrade` replacing it)
   comes back from `model.json`: the same workspaces, tabs, and ids,
   each pane relaunched with its command in the directory its shell
-  last reported. The programs that ran in them are gone; the pane's
-  first line says so. A crashed daemon restarts only when a window or
+  last reported. The programs that ran in them are gone, but for one
+  that reported how to start it again (below); the pane's first line
+  says which. A crashed daemon restarts only when a window or
   command next connects (a window already attached starts one as it
   reconnects); hosts drop to lost and are logged in to again by the
   next window that wants them, 2FA included. Keeping the programs
   themselves alive across daemons (a holder process per pane) was
   built and parked on branch `pane-holders` as not worth its cost.
+- **A program resumes only if it says how** (the Program Resume
+  Protocol, OSC 7577, spec 0.5: `squish resume`), and what's kept is
+  the least the protocol asks:
+  - One record a pane, the last report's. A shell with several
+    reporting jobs resumes the one that reported last.
+  - A record is spent when its pane is relaunched, and the resumed
+    program reports again. A daemon that goes twice before it has
+    brings the pane back bare the second time.
+  - Under a shell, PowerShell and cmd are started to run it; bash and
+    zsh need `squish shell-integration` in their rc file, and say what
+    to type without it. Any other shell (nu, fish, `wsl.exe`), or one
+    started with a script or command of its own, comes back bare.
+  - A reporter must be a process of the pane the system can see: a
+    program in WSL or an MSYS shell script reports a pid of another
+    numbering and is turned away (WSL programs don't get the token in
+    the first place). On Linux one that left for a session of its own
+    is too.
+  - A report with no directory runs where its program was when it
+    reported (read from the process); never the shell's OSC 7
+    directory, which anything printed can set, though the shell
+    itself still starts there.
+  - Nothing asks before a command runs, and there's no allowlist: it
+    is on unless `resume = {enabled = false}`, and off for a daemon
+    running elevated or as root unless set true. The line a restored
+    pane starts with shows the first 48 characters of the command:
+    each row of it is a row ConPTY's cursor is off by, as the line
+    without a command already was by one.
+  - A batch file (`.cmd`, `.bat`: most of what npm installs) is run
+    only with arguments cmd.exe takes as plain text.
 - **Frames pace to the display the window started on**, when built with
   `-Dmax-fps=0` (the default caps at 300 fps regardless of display). The
   refresh period goes to squish when connecting, not when the window moves

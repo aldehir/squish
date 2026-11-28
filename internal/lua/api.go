@@ -156,7 +156,12 @@ which are for the top level only:
                              connection; the proxy is loopback-only and has no
                              auth, so any local program can use the tunnel;
                              read when a host connects, so a reload changes
-                             only the hosts that connect after it);
+                             only the hosts that connect after it) and
+                             resume.enabled (false: panes take no resume
+                             reports, OSC 7577, and a restored pane runs none;
+                             on by default, but off for a daemon running
+                             elevated or as root unless set true; read when a
+                             pane starts);
                              each window takes what it understands and ignores
                              the rest (squish-gui: font, theme, colors, window,
                              chrome, pane, selection, clipboard, ssh,

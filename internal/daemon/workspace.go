@@ -632,6 +632,10 @@ type started struct {
 	size    Size
 	pty     pty.Pty
 	term    *vt.Terminal
+	// token signs the pane's resume reports ("" if it takes none), and
+	// pending is what a restored pane is to resume (resume.go).
+	token   string
+	pending *ModelResume
 }
 
 func (st *started) close() {
@@ -753,6 +757,8 @@ func (s *Server) addPaneLocked(t *tab, st *started) pane {
 	p := newPane(s, st.id, st.command, st.size, st.pty, st.term)
 	p.tab = t
 	p.asked, p.env = st.run, st.spec.Env
+	p.token, p.pending = st.token, st.pending
+	p.resumedOwn = st.pending != nil && st.pending.First
 	if !st.created.IsZero() {
 		p.created = st.created
 	}
@@ -790,6 +796,17 @@ scripts run in it act on it by default:
                     %LOCALAPPDATA%\squish\squish-gui-<instance>.log, not
                     squish-gui.log, as the daemon it starts logs to
                     squish-<instance>.log.
+  OSC7577_TOKEN     the pane's token for the Program Resume Protocol (OSC
+                    7577): a program that can be started again where it left
+                    off reports the command, signed with it, and a daemon that
+                    restores the pane (after squish upgrade, or a crash) runs
+                    the command there. squish pane info shows what a pane
+                    would resume. New for every pane and every start; absent
+                    with resume = {enabled = false} in init.lua.
+  SQUISH_RESUME     set in a restored pane whose shell is bash or zsh and has
+                    something to resume: the shell's integration (squish
+                    shell-integration) runs squish resume at its first prompt
+                    and unsets it.
 
 The variables are set when the pane starts; a shell keeps them if the
 pane moves, and the ids stay valid.`

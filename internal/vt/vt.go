@@ -176,6 +176,12 @@ func (t *Terminal) finish(fresh bool) error {
 	if err := check("terminal_set", C.ghostty_terminal_set(t.term, C.GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, unsafe.Pointer(&limit))); err != nil {
 		return err
 	}
+	// Sequences the library doesn't implement come to goUnknownSequence,
+	// for the program resume reports among them.
+	unknown := C.size_t(UnknownLimit)
+	if err := check("terminal_set", C.ghostty_terminal_set(t.term, C.GHOSTTY_TERMINAL_OPT_UNKNOWN_MAX_BYTES, unsafe.Pointer(&unknown))); err != nil {
+		return err
+	}
 	var err error
 	if t.cols, t.rows, err = t.Size(); err != nil {
 		return err

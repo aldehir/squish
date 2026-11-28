@@ -30,7 +30,8 @@ func upgradeCommand() *cobra.Command {
 			"(--force: of any other build), keeping its workspaces, tabs, and panes in\n" +
 			"model.json, and starts this build in its place, which restores them under the\n" +
 			"same ids: every pane's command is run again in the directory its shell last\n" +
-			"reported. The programs that were running end. Windows reconnect by\n" +
+			"reported. The programs that were running end, and one that reported how to\n" +
+			"start it again is (squish resume). Windows reconnect by\n" +
 			"themselves; hosts the daemon was logged in to are logged in to again by the\n" +
 			"next window that wants them. Prints \"already current\" and does nothing when\n" +
 			"the daemon is this build.",

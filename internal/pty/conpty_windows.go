@@ -296,6 +296,20 @@ func (c *conpty) Resize(cols, rows uint16, _, _ uint32) error {
 
 func (c *conpty) PID() uint32 { return c.pid }
 
+// Owns says whether pid is a process in the child's job: the child, or
+// anything it started.
+func (c *conpty) Owns(pid uint32) bool {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var in int32
+	inJob := windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+	r, _, _ := inJob.Call(uintptr(h), uintptr(c.job), uintptr(unsafe.Pointer(&in)))
+	return r != 0 && in != 0
+}
+
 func (c *conpty) Wait() (uint32, error) {
 	<-c.done
 	return c.exitCode, c.exitErr

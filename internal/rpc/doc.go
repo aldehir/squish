@@ -47,6 +47,8 @@ var MethodDocs = []MethodDoc{
 		"paths under the pane's shell's directory (the last it reported, if on this host) that fuzzy-match query, fd/fzf style: files and directories both, .gitignore honored where fd is installed, best first, limit (50) of them with the matched rune offsets; root narrows to a directory under it. The first call starts a scan and answers from what it has: scanning says to ask again. An empty root with reason no-pwd, other-host or gone is a pane with nothing to search"},
 	{PaneText, "{id, vt?: bool}", "{text}", "the screen and scrollback: plain, or the VT that redraws it; not a browser's"},
 	{PaneInfo, "{id}", "PaneDesc", "a moved pane is found under its old id and described under its current one"},
+	{PaneResume, "{id}", "{argv?, cwd?}",
+		"what a pane the daemon restored is to resume, once: the command a program in it reported before the restart (OSC 7577; PaneDesc's resume while it runs), for squish resume to run in the pane. No argv in a pane with nothing to resume, or asked already"},
 	{PaneNavigate, "{pane, url}", "{}", "sends a browser pane to url: every window showing it follows (pane.url), and the last page's title is dropped (pane.title) until one reports the new one's"},
 	{PaneVisited, "{pane, url, title?}", "{}",
 		"a window's browser reports where it went: the daemon keeps url and title, the pane's other viewers and subscribers get pane.url and pane.title"},
@@ -100,8 +102,10 @@ const ShapesDoc = `A workspace id is an integer; a tab id is the string "w.t" an
                  float is set while the tab floats over tab over: rect in basis
                  points of over's area, z its stacking among over's floats
   PaneDesc       {id: "w.t.p", kind?, url?, command, title?, pwd?, cols, rows, created,
-                  pid, status?: [{id, state, progress}]}: a browser has kind, url,
-                  and title, and zeros for the terminal's
+                  pid, status?: [{id, state, progress}], resume?: {argv, cwd?, pid}}:
+                  a browser has kind, url, and title, and zeros for the terminal's;
+                  resume is the command a program in the pane said starts it again
+                  (OSC 7577), which the daemon runs if it restores the pane
   Created        {pane: "w.t.p"}
   Host           {id, dest, state: connecting|connected|failed|lost|gone, text?, proxy?,
                   build?}

@@ -384,6 +384,40 @@ func TestProgramStatus(t *testing.T) {
 	}
 }
 
+// TestResume checks OSC 7577 bodies come through whole, under either
+// terminator and split across writes, that the longest report the
+// protocol asks a terminal to take fits, and that one cut short or of
+// another number doesn't arrive.
+func TestResume(t *testing.T) {
+	term := newTerm(t, 20, 4)
+	var got []string
+	term.SetEvents(Events{Resume: func(body []byte) { got = append(got, string(body)) }})
+	write(t, term, "\x1b]7577;pid=1:mac=ab\x1b\\\x1b]7577;pid=2\x07")
+	write(t, term, "\x1b]7577;pid=3:ti")
+	write(t, term, "me=4\x1b\\")
+	write(t, term, "\x1b]75770;pid=5\x07\x1b]7577\x07\x1b]7577;\x07\x1b]7578;pid=6\x07")
+	want := []string{"pid=1:mac=ab", "pid=2", "pid=3:time=4"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	// 2048 bytes from ESC ] through ESC \.
+	got = nil
+	longest := strings.Repeat("a", 2048-len("\x1b]7577;")-len("\x1b\\"))
+	write(t, term, "\x1b]7577;"+longest+"\x1b\\")
+	if len(got) != 1 || got[0] != longest {
+		t.Errorf("a 2048 byte report: %d arrived", len(got))
+	}
+	got = nil
+	write(t, term, "\x1b]7577;"+strings.Repeat("a", 4096)+"\x1b\\")
+	if len(got) != 0 {
+		t.Errorf("a report cut short arrived: %d bytes", len(got[0]))
+	}
+	// Screen text is untouched by any of it.
+	if text, _ := term.Text(); strings.TrimSpace(text) != "" {
+		t.Errorf("screen has %q", text)
+	}
+}
+
 // TestClipboardWrite checks OSC 52 writes reach the handler, the last of
 // a Write winning, and that an empty one clears.
 func TestClipboardWrite(t *testing.T) {

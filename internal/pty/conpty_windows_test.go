@@ -2,6 +2,7 @@ package pty
 
 import (
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -98,5 +99,25 @@ func TestClose(t *testing.T) {
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("Close took %v", d)
+	}
+}
+
+// TestOwns checks a pty knows its child's processes from others.
+func TestOwns(t *testing.T) {
+	p, err := Start(Options{Command: `ping -n 60 127.0.0.1`, Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	go io.Copy(io.Discard, p)
+	owner := p.(interface{ Owns(pid uint32) bool })
+	if !owner.Owns(p.PID()) {
+		t.Error("the pty doesn't own its child")
+	}
+	if owner.Owns(uint32(os.Getpid())) {
+		t.Error("the pty owns this process")
+	}
+	if owner.Owns(0xfffffff0) {
+		t.Error("the pty owns a process that isn't there")
 	}
 }

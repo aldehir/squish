@@ -330,6 +330,20 @@ func TestSiblingsAndErrors(t *testing.T) {
 	}
 }
 
+func TestResume(t *testing.T) {
+	for source, want := range map[string][2]bool{
+		`squish.config{ resume = { enabled = false } }`: {false, true},
+		`squish.config{ resume = { enabled = true } }`:  {true, true},
+		`squish.config{ resume = {} }`:                  {true, false},
+		``:                                              {true, false},
+	} {
+		c := load(t, &fakeHost{}, map[string]string{"init.lua": source})
+		if on, set := c.Resume(); on != want[0] || set != want[1] {
+			t.Errorf("%s: resume %v, set %v", source, on, set)
+		}
+	}
+}
+
 func TestHostProxy(t *testing.T) {
 	for source, want := range map[string]bool{
 		`squish.config{ host = { proxy = false } }`: false,
