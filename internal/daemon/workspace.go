@@ -139,8 +139,13 @@ func (ws *workspace) desc() rpc.WorkspaceDesc {
 }
 
 // changedLocked sends the viewers and the subscribers the workspace's
-// structure, except skip, which made the change.
+// structure, except skip, which made the change. A killed workspace's
+// is nobody's to lay out: its panes are going, and it goes with the
+// last.
 func (s *Server) changedLocked(ws *workspace, skip *conn) {
+	if ws.killed {
+		return
+	}
 	s.emitLocked(rpc.EvWorkspaceChanged, ws.structure(), ws, skip)
 }
 

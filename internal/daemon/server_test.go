@@ -1425,6 +1425,10 @@ func TestWorkspaceKill(t *testing.T) {
 	if d.Reason != "killed" {
 		t.Errorf("reason %q", d.Reason)
 	}
+	// Its panes going one by one changed nothing its viewers heard of.
+	if len(w.ws.Tabs) != 2 {
+		t.Errorf("tabs the window last heard of: %d", len(w.ws.Tabs))
+	}
 	eventually(t, "removal", func() bool { return len(h.list().Workspaces) == 0 })
 }
 
