@@ -1,7 +1,8 @@
 //! A `pane` in the terminal area. The renderer draws its terminal as a
 //! rounded box with a border and a shadow; over it goes a title strip at
 //! its top that holds its title and its buttons (faint until the mouse is
-//! over one). A pane without focus is dimmed. A browser pane's strip
+//! over one); a double click on the title puts a field in its place, to
+//! name the pane. A pane without focus is dimmed. A browser pane's strip
 //! holds its page's title; under it goes an address row with its
 //! history buttons and URL bar, the site's icon (or a globe) at the
 //! bar's left, and until a browser draws its page, the page's title and
@@ -48,6 +49,12 @@ const site_gap = 6;
 const margin = 3;
 /// Before the title, and the focus dot before it.
 const title_pad = 14;
+/// The field a pane's name is typed in: above and below it in the
+/// strip, between its edges and its text, and the least of the strip a
+/// short title (or none) leaves to double-click.
+const name_inset = 4;
+const name_pad = 6;
+const title_min = 48;
 /// The search card under the strip's right end (`Tree.Pane.search`):
 /// its size, the pill's height, below what width it loses its icon and
 /// buttons, and below what width it isn't drawn at all.
@@ -258,6 +265,7 @@ pub fn hitTest(ui: *const Ui, node: *const Node, x: f32, y: f32) ?Id {
         if (r.close) |b| if (b.contains(x, y)) return node.id.with(.search_close);
         return node.id.with(.search);
     };
+    if (node.kind.pane.name != null and nameRect(ui, node).contains(x, y)) return node.id.with(.name);
     if (titleRect(ui, node).contains(x, y)) return node.id.with(.title);
     if (node.kind.pane.browser != null) {
         if (urlRect(ui, node).contains(x, y)) return node.id.with(.field);
@@ -266,34 +274,76 @@ pub fn hitTest(ui: *const Ui, node: *const Node, x: f32, y: f32) ?Id {
     return node.id;
 }
 
-pub fn paint(ui: *const Ui, p: *Painter, node: *const Node) void {
+/// Where the strip has its title, after a focus dot while the tab has
+/// several panes, up to the icons; and its badge, a tag that takes the
+/// title's right end where there's room for it.
+const TitleRects = struct {
+    title: Rect,
+    badge: ?Rect,
+};
+
+fn titleRects(ui: *const Ui, node: *const Node) TitleRects {
     const pane = node.kind.pane;
     const strip = titleRect(ui, node);
-    // The title, after a focus dot while the tab has several panes, up
-    // to the icons.
     var x = strip.x + ui.px(title_pad);
-    if (pane.dot) {
-        p.dot(x + ui.px(3), strip.y + strip.h / 2, ui.px(3), ui.theme.accent);
-        x += ui.px(14);
-    }
+    if (pane.dot) x += ui.px(14);
     var right = if (pane.buttons.len > pane.nav) pane.buttons[pane.nav].rect.x - ui.px(6) else strip.right() - ui.px(title_pad);
-    // The badge, a tag in its tone, takes the title's right end.
+    var badge: ?Rect = null;
     if (pane.badge.len > 0) {
         const bw = ui.px(badge_width);
         const bh = ui.px(badge_height);
         if (right - x > bw + ui.px(40)) {
-            const tag: Rect = .{ .x = right - bw, .y = strip.y + @round((strip.h - bh) / 2), .w = bw, .h = bh };
-            const a = switch (pane.badge_tone) {
-                .accent => ui.theme.accent,
-                .danger => ui.theme.danger,
-            };
-            p.fillRounded(tag, ui.px(4), .{ a[0], a[1], a[2], 0.18 });
-            p.text(pane.badge, ui.fonts.get(.hint), tag, a);
-            right = tag.x - ui.px(8);
+            badge = .{ .x = right - bw, .y = strip.y + @round((strip.h - bh) / 2), .w = bw, .h = bh };
+            right = badge.?.x - ui.px(8);
         }
     }
-    const r: Rect = .{ .x = x, .y = strip.y, .w = @max(0, right - x), .h = strip.h };
-    if (pane.focused) {
+    return .{ .title = .{ .x = x, .y = strip.y, .w = @max(0, right - x), .h = strip.h }, .badge = badge };
+}
+
+/// Whether `x`, in the strip, is on the title's text (or, for a short
+/// title, the little of the strip it's given): a double click there
+/// names the pane, and one on the rest of the strip zooms it.
+pub fn onTitle(ui: *const Ui, node: *const Node, x: f32) bool {
+    const pane = node.kind.pane;
+    const r = titleRects(ui, node).title;
+    const text = ui.fonts.measure(pane.title, ui.fonts.get(if (pane.focused) .body_strong else .body));
+    return x >= r.x and x < r.x + @min(r.w, @max(text, ui.px(title_min)));
+}
+
+/// The field the pane's name is typed in: the title's place, its text
+/// where the title's was.
+fn nameRect(ui: *const Ui, node: *const Node) Rect {
+    const r = titleRects(ui, node).title;
+    const pad = ui.px(name_pad);
+    const inset = ui.px(name_inset);
+    return .{ .x = r.x - pad, .y = r.y + inset, .w = r.w + pad, .h = @max(0, r.h - 2 * inset) };
+}
+
+/// Where the name being typed in pane `node` has its text.
+pub fn nameText(ui: *const Ui, node: *const Node) ?Rect {
+    if (node.kind.pane.name == null) return null;
+    return nameRect(ui, node).inset(ui.px(name_pad), 0);
+}
+
+pub fn paint(ui: *const Ui, p: *Painter, node: *const Node) void {
+    const pane = node.kind.pane;
+    const strip = titleRect(ui, node);
+    const rects = titleRects(ui, node);
+    if (pane.dot) p.dot(strip.x + ui.px(title_pad) + ui.px(3), strip.y + strip.h / 2, ui.px(3), ui.theme.accent);
+    if (rects.badge) |tag| {
+        const a = switch (pane.badge_tone) {
+            .accent => ui.theme.accent,
+            .danger => ui.theme.danger,
+        };
+        p.fillRounded(tag, ui.px(4), .{ a[0], a[1], a[2], 0.18 });
+        p.text(pane.badge, ui.fonts.get(.hint), tag, a);
+    }
+    const r = rects.title;
+    if (pane.name) |field| {
+        const box = nameRect(ui, node);
+        ui.fillBordered(p, box, ui.px(4), ui.theme.surface, ui.theme.accent);
+        ui.paintEditText(p, box.inset(ui.px(name_pad), 0), field, .{ .caret = pane.name_caret });
+    } else if (pane.focused) {
         p.text(pane.title, ui.fonts.get(.body_strong), r, ui.theme.text_strong);
     } else {
         p.text(pane.title, ui.fonts.get(.body), r, ui.theme.text_muted);
@@ -480,6 +530,34 @@ test "pane buttons" {
     // Three buttons need room for some title beside them.
     try std.testing.expect(fits(&ui, 400, 3));
     try std.testing.expect(!fits(&ui, 80, 3));
+}
+
+test "a pane's title is where a double click names it, and the field takes its place" {
+    const ui: Ui = .{ .scale = 1, .fonts = .none, .theme = undefined };
+    const id: Id = .{ .target = .{ .pane = 5 } };
+    var buttons = [_]Node{ testButton(id, .split_right), testButton(id, .split_down) };
+    var node = testPane(id, .{ .w = 400, .h = 300 }, &buttons);
+    ui.layoutNode(&node);
+    // With no text to measure, the title is the least a short one gets.
+    try std.testing.expect(!onTitle(&ui, &node, title_pad - 1));
+    try std.testing.expect(onTitle(&ui, &node, title_pad));
+    try std.testing.expect(onTitle(&ui, &node, title_pad + title_min - 1));
+    try std.testing.expect(!onTitle(&ui, &node, title_pad + title_min));
+    // At rest the strip is all title, and there's no field.
+    try std.testing.expectEqual(id.with(.title), ui.hitNode(&node, title_pad + 2, 10).?);
+    try std.testing.expect(nameText(&ui, &node) == null);
+
+    // Being named: the field from the title's start to the buttons, its
+    // text where the title's was; the strip's edges still drag.
+    const field: Ui.TextField = .{};
+    node.kind.pane.name = &field;
+    const text = nameText(&ui, &node).?;
+    try std.testing.expectEqual(@as(f32, title_pad), text.x);
+    try std.testing.expect(text.right() < buttons[0].rect.x);
+    try std.testing.expectEqual(id.with(.name), ui.hitNode(&node, text.x + 2, 10).?);
+    try std.testing.expectEqual(id.with(.title), ui.hitNode(&node, text.x + 2, 1).?);
+    try std.testing.expectEqual(id.with(.title), ui.hitNode(&node, 2, 10).?);
+    try std.testing.expectEqual(id.with(.split_right), ui.hitNode(&node, buttons[0].rect.x + 1, buttons[0].rect.y + 1).?);
 }
 
 test "a browser pane: its title strip, then an address row with history buttons and its URL bar" {

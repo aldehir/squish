@@ -92,6 +92,7 @@ const (
 	PaneFind        = "pane.find"
 	PaneMove        = "pane.move"
 	PaneKill        = "pane.kill"
+	PaneRename      = "pane.rename"
 	PaneWrite       = "pane.write"
 	PaneText        = "pane.text"
 	PaneInfo        = "pane.info"
@@ -140,6 +141,7 @@ const (
 	EvPaneAttached          = "pane.attached"
 	EvPaneExited            = "pane.exited"
 	EvPaneTitle             = "pane.title"
+	EvPaneRenamed           = "pane.renamed"
 	EvPanePwd               = "pane.pwd"
 	EvPaneBell              = "pane.bell"
 	EvPaneStatus            = "pane.status"
@@ -649,6 +651,7 @@ type PaneDesc struct {
 	Kind    PaneKind `json:"kind,omitempty"`
 	URL     string   `json:"url,omitempty"`
 	Command string   `json:"command"`
+	Name    string   `json:"name,omitempty"` // empty unless renamed
 	Title   string   `json:"title,omitempty"`
 	Pwd     string   `json:"pwd,omitempty"`
 	Cols    uint16   `json:"cols"`
@@ -933,6 +936,13 @@ type PaneTextResult struct {
 	Text string `json:"text"`
 }
 
+// PaneRenameParams gives pane ID a name, which windows show in place
+// of its title; an empty one gives it its title back.
+type PaneRenameParams struct {
+	ID   PaneID `json:"id"`
+	Name string `json:"name"`
+}
+
 // PaneNavigateParams sends browser pane Pane to URL: the daemon keeps
 // it, and the pane's viewers get pane.url, each window's browser
 // following. The title is dropped until a viewer reports the page's.
@@ -1031,6 +1041,8 @@ type PaneAttachedParams struct {
 	URL       string   `json:"url,omitempty"`
 	// Title is a browser's page title as its viewers last reported it.
 	Title string `json:"title,omitempty"`
+	// Name is the pane's, if it was renamed.
+	Name string `json:"name,omitempty"`
 	// Command is what the pane runs, for a client that didn't start it.
 	Command string         `json:"command"`
 	Status  []StatusRecord `json:"status,omitempty"`
@@ -1048,6 +1060,13 @@ type PaneExitedParams struct {
 type PaneTitleParams struct {
 	ID    PaneID `json:"id"`
 	Title string `json:"title"`
+}
+
+// PaneRenamedParams: pane.renamed, the pane goes by Name now, or with
+// none by its title again.
+type PaneRenamedParams struct {
+	ID   PaneID `json:"id"`
+	Name string `json:"name"`
 }
 
 // PaneURLParams: pane.url, a browser pane was sent to URL.

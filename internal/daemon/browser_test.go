@@ -226,6 +226,58 @@ func TestBrowserVisited(t *testing.T) {
 	}
 }
 
+// TestPaneRename: a name reaches the pane's viewers and the subscribers,
+// a terminal's and a browser's alike, is in its description and a later
+// attach, and goes when emptied.
+func TestPaneRename(t *testing.T) {
+	h := newHarness(t)
+	w1 := h.window()
+	first := w1.newWorkspace()
+	_, created := browserSplit(w1, first, "https://a.example")
+	sub := h.connect()
+	if err := sub.Call(rpc.Subscribe, rpc.SubscribeParams{Events: []string{"pane.renamed"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []PaneID{first, created.Pane} {
+		if err := sub.Call(rpc.PaneRename, rpc.PaneRenameParams{ID: id, Name: "logs"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if n := nextEvent[rpc.PaneRenamedParams](w1, rpc.EvPaneRenamed); n.ID != id || n.Name != "logs" {
+			t.Errorf("window got %+v", n)
+		}
+		if name, params := nextNotify(t, sub); name != rpc.EvPaneRenamed || string(params) != `{"id":"`+id.String()+`","name":"logs"}` {
+			t.Errorf("subscriber got %s %s", name, params)
+		}
+		if d := paneInfo(t, sub, id); d.Name != "logs" {
+			t.Errorf("info %+v", d)
+		}
+	}
+	// A window that attaches later has the names with the panes.
+	w2 := h.window()
+	var ws rpc.Workspace
+	a, err := w2.call(rpc.WorkspaceAttach, rpc.WorkspaceAttachParams{ID: w1.ws.ID}, &ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []PaneID{first, created.Pane} {
+		if p := a.Panes[id]; p == nil || p.Attached.Name != "logs" {
+			t.Errorf("pane %s attached as %+v", id, p)
+		}
+	}
+	w2.absorb(a)
+
+	if err := sub.Call(rpc.PaneRename, rpc.PaneRenameParams{ID: first}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := nextEvent[rpc.PaneRenamedParams](w1, rpc.EvPaneRenamed); n.ID != first || n.Name != "" {
+		t.Errorf("window got %+v", n)
+	}
+	if d := paneInfo(t, sub, first); d.Name != "" {
+		t.Errorf("info %+v", d)
+	}
+	wantCode(t, "rename no pane", sub.Call(rpc.PaneRename, rpc.PaneRenameParams{ID: PaneID{WS: 9, Tab: 1, N: 1}, Name: "x"}, nil), rpc.CodeNotFound)
+}
+
 // TestBrowserNotTerminal: a terminal's methods fail on a browser pane,
 // a browser's on a terminal, and wire input to a browser goes nowhere.
 func TestBrowserNotTerminal(t *testing.T) {

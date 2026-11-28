@@ -65,6 +65,14 @@ title_len: usize = 0,
 /// `lock`.
 next_title_buf: [max_title_len]u16 = undefined,
 next_title_len: usize = 0,
+/// The name the pane was given (pane.rename), which it goes by in place
+/// of its title. Empty for none. UI thread only.
+name_buf: [max_title_len]u16 = undefined,
+name_len: usize = 0,
+/// The name as squish last said, for `titleUpdate` to take. Guarded by
+/// `lock`.
+next_name_buf: [max_title_len]u16 = undefined,
+next_name_len: usize = 0,
 /// Set while a WM_APP_TITLE_CHANGED is queued, so a program that
 /// retitles rapidly posts one message rather than flooding the queue.
 title_pending: std.atomic.Value(bool) = .init(false),
@@ -406,6 +414,7 @@ pub fn create(alloc: Allocator, wake: Wake, env: Env, id: u32, launch: Launch, c
                 self.program_status.restore(rec.id, state, rec.progress);
             }
             self.transport = .{ .daemon = .{ .conn = s.conn, .pane = s.arrival.pane } };
+            self.setName(s.arrival.name);
             self.sendSettings();
             // What came while the pane waited for us goes to the sink
             // first, then what comes live.
@@ -416,6 +425,7 @@ pub fn create(alloc: Allocator, wake: Wake, env: Env, id: u32, launch: Launch, c
                 .notice = daemonNotice,
                 .copied = daemonCopied,
                 .url = daemonUrl,
+                .name = daemonName,
                 .ended = daemonEnded,
                 .link = daemonLink,
             });
@@ -731,6 +741,17 @@ fn daemonUrl(ctx: *anyopaque, url: []const u8) void {
     self.postTitle();
 }
 
+/// Sink for the pane's new name (pane.renamed), empty for none. On the
+/// connection's reader thread, under its lock, and posted for the UI
+/// thread to take as a title is.
+fn daemonName(ctx: *anyopaque, name: []const u8) void {
+    const self: *Session = @ptrCast(@alignCast(ctx));
+    self.lockTerminal();
+    self.next_name_len = titleToUtf16(&self.next_name_buf, name);
+    self.unlockTerminal();
+    self.postTitle();
+}
+
 /// Sink for a copy's text. On the connection's reader thread, under its
 /// lock.
 fn daemonCopied(ctx: *anyopaque, tag: u32, text: []const u8) void {
@@ -906,10 +927,12 @@ pub fn unlockTerminal(self: *Session) void {
     win32.ReleaseSRWLockExclusive(&self.lock);
 }
 
-/// The program's title, or its name if it set none. A browser's page
-/// title, or with none its url's host.
+/// The name the pane was given, if any; else the program's title, or
+/// its name if it set none; a browser's page title, or with none its
+/// url's host.
 pub fn title(self: *const Session) []const u16 {
     if (self.reconnecting.load(.acquire)) return std.unicode.utf8ToUtf16LeStringLiteral("reconnecting to squish\u{2026}");
+    if (self.name_len > 0) return self.name_buf[0..self.name_len];
     if (self.title_len > 0) return self.title_buf[0..self.title_len];
     return switch (self.content) {
         .terminal => self.default_title,
@@ -917,16 +940,44 @@ pub fn title(self: *const Session) []const u16 {
     };
 }
 
-/// Take the program's new title, and a browser's url. Clears the
-/// pending flag before reading, so a change made after the read posts
-/// again. Returns true if a url came, which the browser goes to, as
-/// squish's (`Browser.followed`) unless the URL bar sent it.
+/// Whether the pane goes by a title that can be replaced with a name:
+/// squish holds it, and the strip isn't saying something else.
+pub fn canRename(self: *const Session) bool {
+    return self.live() != null and !self.reconnecting.load(.acquire);
+}
+
+/// Name the pane `to` in place of its title, or with an empty name
+/// give it its title back: squish is told, and the pane shows it now
+/// rather than when squish's echo comes. UI thread.
+pub fn rename(self: *Session, to: []const u16) !void {
+    const s = self.live() orelse return;
+    try s.conn.renamePane(s.pane, to);
+    self.setName(to);
+}
+
+/// Take `to` as the pane's name, and as the next, so a title that comes
+/// doesn't take it back. UI thread.
+fn setName(self: *Session, to: []const u16) void {
+    self.lockTerminal();
+    defer self.unlockTerminal();
+    self.name_len = @min(to.len, max_title_len);
+    @memcpy(self.name_buf[0..self.name_len], to[0..self.name_len]);
+    @memcpy(self.next_name_buf[0..self.name_len], to[0..self.name_len]);
+    self.next_name_len = self.name_len;
+}
+
+/// Take the program's new title, the pane's name, and a browser's url.
+/// Clears the pending flag before reading, so a change made after the
+/// read posts again. Returns true if a url came, which the browser goes
+/// to, as squish's (`Browser.followed`) unless the URL bar sent it.
 pub fn titleUpdate(self: *Session) bool {
     self.title_pending.store(false, .release);
     self.lockTerminal();
     defer self.unlockTerminal();
     @memcpy(self.title_buf[0..self.next_title_len], self.next_title_buf[0..self.next_title_len]);
     self.title_len = self.next_title_len;
+    @memcpy(self.name_buf[0..self.next_name_len], self.next_name_buf[0..self.next_name_len]);
+    self.name_len = self.next_name_len;
     const b = self.browser() orelse return false;
     const url = b.next_url orelse return false;
     b.next_url = null;

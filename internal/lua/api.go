@@ -50,7 +50,8 @@ THE SQUISH TABLE
   squish.pane.<m>{...}       pane.<m>; split, move, navigate, and visited get
                              pane, the rest id from pane_id: so
                              squish.pane.navigate{url = "..."} sends this
-                             script's browser pane there
+                             script's browser pane there, and
+                             squish.pane.rename{name = "..."} names its pane
   squish.workspace.open{name, attach?, beside?}
                              the workspace named name, open or made from
                              init.lua's squish.workspace.define of it (below)

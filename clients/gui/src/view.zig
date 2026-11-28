@@ -780,8 +780,11 @@ const Builder = struct {
             const buttons = try self.paneButtons(id, s, tab, p.frame.w, tab.count() > 1);
             // Being recorded says more than the mode it's in.
             const recording = app.recordingBadge(s);
+            const naming = app.mode == .name and app.mode.name.pane == s.id;
             try items.append(self.arena, .{ .id = id.with(.terminal), .kind = .{ .pane = .{
                 .title = s.title(),
+                .name = if (naming) &app.mode.name.field else null,
+                .name_caret = naming and app.focused and app.blink_visible,
                 .badge = recording orelse if (s.inCopyMode()) L("COPY") else if (app.isStaged(s)) L("STAGE") else &.{},
                 .badge_tone = if (recording != null) .danger else .accent,
                 .focused = focused,

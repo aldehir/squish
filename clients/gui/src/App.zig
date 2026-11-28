@@ -275,6 +275,8 @@ pub const Mode = union(enum) {
     rename: Rename,
     /// A browser pane's URL bar being typed in.
     url: UrlEdit,
+    /// A pane's name being typed in its title strip.
+    name: NameEdit,
     /// A pane's search card being typed in.
     search: SearchEdit,
     /// Asking before killing a workspace, or whether a page may have a
@@ -376,6 +378,13 @@ pub const UrlEdit = struct {
     field: TextField,
 };
 
+/// A pane's name being typed in its title strip, in place of its title.
+pub const NameEdit = struct {
+    /// The pane's session's id.
+    pane: u32,
+    field: TextField,
+};
+
 /// A search's needle being typed, for a pane (Session.search).
 pub const SearchEdit = struct {
     /// The pane's session's id.
@@ -416,6 +425,8 @@ pub const Keyboard = union(enum) {
     rename: *TextField,
     /// A browser pane's URL bar.
     url: *TextField,
+    /// A pane's name, in its title strip.
+    name: *TextField,
     /// A pane's search card.
     search: *TextField,
     confirm: *Dialog,
@@ -429,7 +440,7 @@ pub const Keyboard = union(enum) {
     /// The text field typed into, if one has the keyboard.
     pub fn field(self: Keyboard) ?*TextField {
         return switch (self) {
-            .connect, .rename, .url, .search => |f| f,
+            .connect, .rename, .url, .name, .search => |f| f,
             .palette => |p| &p.query,
             .login => |l| l.dialog.focused(),
             .terminal, .confirm, .menu, .browser => null,
@@ -1549,7 +1560,7 @@ fn forgetWorkspace(self: *App, key: u32) void {
         .confirm => |c| if (std.meta.eql(c.about, .{ .kill = key })) self.closeConfirm(),
         .menu => |m| if (std.meta.eql(m.target, Id.Target{ .workspace = key })) self.closeMenu(),
         // The palette lists what's there as it's drawn.
-        .terminal, .connect, .url, .search, .palette => {},
+        .terminal, .connect, .url, .name, .search, .palette => {},
     }
     if (self.activate_ws == key) self.activate_ws = null;
     for (self.workspaces.items, 0..) |w, k| {
@@ -3051,8 +3062,9 @@ fn openBrowser(self: *App, s: *Session) void {
     self.markDirty();
 }
 
-/// A double click on the title of pane `s`: toggle its zoom when the
-/// tab has several squish panes, the cases its title shows a zoom button.
+/// A double click on the title strip of pane `s`, off its title: toggle
+/// its zoom when the tab has several squish panes, the cases its title
+/// shows a zoom button.
 fn zoomFromTitle(self: *App, s: *Session) void {
     const t = self.tabs.items[(self.findSession(s.id) orelse return).tab];
     if (t.conn == null or s.daemonPane() == null) return;
@@ -3644,9 +3656,10 @@ fn deactivate(self: *App) void {
     const had_mouse = self.mouse_in_terminal;
     self.mouse_in_terminal = false;
     if (had_mouse) self.shell.releaseMouse();
-    // Its URL bar goes with its focus, and a search card folds to its
-    // pill (the search stays).
+    // Its URL bar goes with its focus, and a name being typed, and a
+    // search card folds to its pill (the search stays).
     self.cancelUrl();
+    self.cancelName();
     self.cancelSearch(false);
     s.cancelSelection();
     if (self.focused) s.reportFocus(false);
@@ -4304,7 +4317,7 @@ fn blinkTick(self: *App) void {
         if (s.cursorBlinks() and self.recordingBadge(s) == null) self.markDirty();
     }
     switch (self.keyboard()) {
-        .connect, .rename, .url, .search, .palette => self.markDirty(),
+        .connect, .rename, .url, .name, .search, .palette => self.markDirty(),
         .terminal, .confirm, .menu, .login, .browser => {},
     }
 }
@@ -4555,6 +4568,11 @@ fn editingIn(self: *App, tree: *const Tree) ?Editing {
             } else return null;
             return .{ .owner = owner, .field = f, .inner = TextFieldView.textRect(self.ui, n) };
         },
+        .name => |f| {
+            const n = Ui.find(tree, .{ .target = .{ .pane = self.mode.name.pane }, .part = .terminal }) orelse return null;
+            const inner = PaneStrip.nameText(self.ui, n) orelse return null;
+            return .{ .owner = owner, .field = f, .inner = inner };
+        },
         .url, .search => |f| {
             const pane = if (kb == .url) self.mode.url.pane else self.mode.search.pane;
             const n = Ui.find(tree, .{ .target = .{ .pane = pane }, .part = .terminal }) orelse return null;
@@ -4619,6 +4637,7 @@ fn fieldPress(self: *App, hit: Id, m: Msg.Mouse) bool {
             if (self.mode != .search) return false;
             break :fresh true;
         },
+        .name => if (self.mode == .name and hit.on(.{ .pane = self.mode.name.pane })) false else return false,
         .connect => if (self.mode == .connect) false else return false,
         else => return false,
     };
@@ -5257,6 +5276,74 @@ fn urlKey(self: *App, field: *TextField, vk: u32) bool {
     return true;
 }
 
+/// Put a field in pane `s`'s title strip to name it in, holding what the
+/// strip says now, all selected. Only a pane squish holds takes a name.
+fn startName(self: *App, s: *Session) void {
+    if (!s.canRename()) return;
+    if (self.mode == .name and self.mode.name.pane == s.id) return;
+    self.focusPane(s);
+    self.closeConfirm();
+    self.closePalette();
+    self.cancelSearch(false);
+    self.mode = .{ .name = .{ .pane = s.id, .field = .{} } };
+    const field = &self.mode.name.field;
+    field.insert(s.title());
+    field.press(.select_all, false, false);
+    _ = self.ui.setHover(.none);
+    self.resetBlink();
+    self.markDirty();
+}
+
+/// Close the name's field, the pane's title as it was, and give the
+/// keys back to the pane.
+fn cancelName(self: *App) void {
+    if (self.mode != .name) return;
+    self.mode = .terminal;
+    self.markDirty();
+}
+
+/// Name the pane what its field says, and close it: squish keeps the
+/// name, for every window. Emptied, the pane goes by its title again;
+/// left as it was, nothing changes, so a title stays the program's.
+fn submitName(self: *App) void {
+    const edit = switch (self.mode) {
+        .name => |*n| n,
+        else => return,
+    };
+    if (self.findSession(edit.pane)) |found| {
+        const text = std.mem.trim(u16, edit.field.text(), &.{ ' ', '\t' });
+        if (!std.mem.eql(u16, text, found.s.title())) {
+            found.s.rename(text) catch |err| log.err("renaming pane {d} failed: {}", .{ edit.pane, err });
+        }
+    }
+    self.cancelName();
+}
+
+/// A key down while a pane's name is being typed. Returns false for
+/// keys it doesn't take.
+fn nameKey(self: *App, field: *TextField, vk: u32) bool {
+    switch (vk) {
+        win32.VK_RETURN => self.submitName(),
+        win32.VK_ESCAPE => self.cancelName(),
+        else => if (!self.editKey(field, vk, true)) return false,
+    }
+    self.keyHandled();
+    return true;
+}
+
+/// Whether the name being typed is still on screen: its pane is shown.
+fn nameShown(self: *App) bool {
+    if (self.mode != .name) return true;
+    return self.shownPane(.{ .pane = self.mode.name.pane }) != null;
+}
+
+/// Whether `pos`, on pane `hit`'s title strip, is on its title's text,
+/// where a double click names the pane.
+fn onTitleText(self: *App, hit: Id, pos: win32.POINT) bool {
+    const n = Ui.find(self.currentTree(), hit.with(.terminal)) orelse return false;
+    return PaneStrip.onTitle(self.ui, n, @floatFromInt(pos.x));
+}
+
 /// Whether the URL bar being edited is still on screen: its pane is
 /// shown in the active tab.
 fn urlShown(self: *App) bool {
@@ -5453,6 +5540,7 @@ pub fn keyboard(self: *App) Keyboard {
         .connect => |*f| return .{ .connect = f },
         .rename => |*r| return .{ .rename = &r.field },
         .url => |*u| return .{ .url = &u.field },
+        .name => |*n| return .{ .name = &n.field },
         .search => |*s| return .{ .search = &s.field },
         .confirm => |*c| return .{ .confirm = &c.dialog },
         .menu => |*m| return .{ .menu = m },
@@ -5574,6 +5662,7 @@ pub fn view(self: *App) *const Tree {
     // question a page no longer asks.
     if (!self.menuTargetExists()) self.closeMenu();
     if (!self.urlShown()) self.cancelUrl();
+    if (!self.nameShown()) self.cancelName();
     if (!self.searchShown()) self.cancelSearch(false);
     // And a recording of a pane that's gone ends.
     if (self.recording) |r| if (self.findSession(r.session) == null) self.stopRecording();
@@ -5914,6 +6003,7 @@ fn mouseInput(self: *App, m: Msg.Mouse) void {
     if (press and !hit.eql(.window(.connect))) self.cancelConnect();
     if (press and !(hit.part == .field and hit.target == .workspace)) self.cancelRename();
     if (press and !(hit.part == .field and hit.target == .pane)) self.cancelUrl();
+    if (press and hit.part != .name) self.cancelName();
     if (hit.part == .terminal) {
         const pane = self.shownPane(hit.target) orelse return self.leaveWeb();
         if (self.web_hover != null and self.web_hover != pane.id) self.leaveWeb();
@@ -5953,10 +6043,11 @@ fn mouseInput(self: *App, m: Msg.Mouse) void {
                 else => {},
             };
             if (hit.part == .title) if (self.shownPane(hit.target)) |pane| {
-                // Double-clicking a pane's title zooms it, as its button
-                // does. The release may then land on the zoomed pane's
-                // cells; squish ignores a release without a press.
-                if (msg == win32.WM_LBUTTONDBLCLK) return self.zoomFromTitle(pane);
+                // Double-clicking a pane's title names it; the rest of
+                // its strip zooms it, as its button does. The release
+                // may then land on the zoomed pane's cells; squish
+                // ignores a release without a press.
+                if (msg == win32.WM_LBUTTONDBLCLK) return if (self.onTitleText(hit, pos)) self.startName(pane) else self.zoomFromTitle(pane);
                 return self.startPaneDrag(pane, pos);
             };
             self.setPressed(hit);
@@ -6203,6 +6294,7 @@ fn keyInput(self: *App, k: Msg.Key) Result {
                 .connect => self.connectKey(owner, vk),
                 .rename => self.renameKey(owner, vk),
                 .url => self.urlKey(owner, vk),
+                .name => self.nameKey(owner, vk),
                 .search => self.searchKey(owner, vk),
                 .confirm => self.confirmKey(owner, vk),
                 .menu => self.menuKey(owner, vk),

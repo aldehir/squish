@@ -42,6 +42,7 @@ var MethodDocs = []MethodDoc{
 	{PaneMove, "{pane, tab?, at?, side?: right|down|left|up, float?: {over?, rect?}}", "Created",
 		"into tab along side, or a new tab of its own without tab; with at, beside pane at on side of it, taking half its space, in at's tab (its own, too). The result is the pane's new id, and its old ids keep finding it. With float (true or a table), the new tab floats as tab.float says: over the pane's tab (or what that one floats over) unless over names another"},
 	{PaneKill, "{id}", "{}", ""},
+	{PaneRename, "{id, name}", "{}", "windows show name in place of the pane's title (the program's, or a browser's page's), which goes on changing behind it; an empty name gives the pane its title back. Kept across a move and a restart"},
 	{PaneWrite, "{id, text}", "{}", "as typed; no newline is added, a \"\\r\" presses enter; not a browser's"},
 	{PaneFind, "{id, query, root?, limit?, refresh?}", "{root, pretty, reason?, items: [{path, dir, pos, insert}], total, matched, scanning, truncated, tool}",
 		"paths under the pane's shell's directory (the last it reported, if on this host) that fuzzy-match query, fd/fzf style: files and directories both, .gitignore honored where fd is installed, best first, limit (50) of them with the matched rune offsets; root narrows to a directory under it. The first call starts a scan and answers from what it has: scanning says to ask again. An empty root with reason no-pwd, other-host or gone is a pane with nothing to search"},
@@ -101,9 +102,10 @@ const ShapesDoc = `A workspace id is an integer; a tab id is the string "w.t" an
                   float?: {over: "w.t", rect: {x, y, w, h}, minimized?, z}}
                  float is set while the tab floats over tab over: rect in basis
                  points of over's area, z its stacking among over's floats
-  PaneDesc       {id: "w.t.p", kind?, url?, command, title?, pwd?, cols, rows, created,
+  PaneDesc       {id: "w.t.p", kind?, url?, command, name?, title?, pwd?, cols, rows, created,
                   pid, status?: [{id, state, progress}], resume?: {argv, cwd?, pid}}:
                   a browser has kind, url, and title, and zeros for the terminal's;
+                  name is set while the pane is renamed (pane.rename);
                   resume is the command a program in the pane said starts it again
                   (OSC 7577), which the daemon runs if it restores the pane
   Created        {pane: "w.t.p"}
@@ -155,9 +157,10 @@ var EventDocs = []EventDoc{
 	{EvTabDocked, "{id}: a floating tab is ordinary again (tab.dock, or its host closed)"},
 	{EvPaneCreated, "{id}"},
 	{EvPaneMoved, "{id, from}: to another tab, under a new id"},
-	{EvPaneAttached, "{id, moved_from?, kind?, url?, command, status?} (viewers only; a terminal's frames follow, a browser's nothing)"},
+	{EvPaneAttached, "{id, moved_from?, kind?, url?, name?, command, status?} (viewers only; a terminal's frames follow, a browser's nothing)"},
 	{EvPaneExited, "{id, status}"},
 	{EvPaneTitle, "{id, title}: the program set the title, or a browser's page is titled so (subscribers, and a browser pane's viewers but the one that reported it; a terminal's viewers have it in the pane's notices)"},
+	{EvPaneRenamed, "{id, name}: the pane goes by name (pane.rename), or with none by its title again"},
 	{EvPaneURL, "{id, url}: a browser pane was sent to url (pane.navigate, or another window's pane.visited); its viewers' browsers follow"},
 	{EvPanePwd, "{id, pwd}: the shell reported its directory (OSC 7)"},
 	{EvPaneBell, "{id}"},

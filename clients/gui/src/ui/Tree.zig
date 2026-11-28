@@ -313,6 +313,10 @@ pub const TreeRow = struct {
 
 pub const Pane = struct {
     title: []const u16,
+    /// The pane's name being typed, in a field in the title's place,
+    /// with its caret if `name_caret`.
+    name: ?*const TextField = null,
+    name_caret: bool = false,
     /// A word on a tag at the strip's right, after the title: the mode
     /// the pane is in (copy mode). Empty for none.
     badge: []const u16 = &.{},

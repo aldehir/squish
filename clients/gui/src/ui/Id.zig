@@ -91,6 +91,8 @@ pub const Part = enum {
     fold,
     /// A pane's title strip in the terminal area, which drags it.
     title,
+    /// A pane's name being edited in its title strip.
+    name,
     /// A pane's terminal in the terminal area.
     terminal,
     /// A header's or row's button that opens a tab (or a workspace under

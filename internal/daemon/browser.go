@@ -25,6 +25,7 @@ type BrowserPane struct {
 	mu      sync.Mutex
 	url     string
 	title   string
+	name    string
 	viewers map[*conn]struct{}
 	done    bool
 }
@@ -48,6 +49,12 @@ func (b *BrowserPane) renameLocked(id PaneID) {
 	b.mu.Unlock()
 }
 
+func (b *BrowserPane) setName(name string) {
+	b.mu.Lock()
+	b.name = name
+	b.mu.Unlock()
+}
+
 // attach adds c to the viewers and tells it the pane's url, from which
 // its window opens the page, and its title; nothing follows.
 func (b *BrowserPane) attach(c *conn, _ Size, from PaneID) error {
@@ -57,7 +64,7 @@ func (b *BrowserPane) attach(c *conn, _ Size, from PaneID) error {
 		return nil
 	}
 	b.viewers[c] = struct{}{}
-	c.sendForce(NoPane, notify(rpc.EvPaneAttached, rpc.PaneAttachedParams{ID: b.id, MovedFrom: from, Kind: rpc.PaneBrowser, URL: b.url, Title: b.title}))
+	c.sendForce(NoPane, notify(rpc.EvPaneAttached, rpc.PaneAttachedParams{ID: b.id, MovedFrom: from, Kind: rpc.PaneBrowser, URL: b.url, Title: b.title, Name: b.name}))
 	return nil
 }
 
@@ -110,7 +117,7 @@ func (b *BrowserPane) exit() {
 func (b *BrowserPane) desc() rpc.PaneDesc {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return rpc.PaneDesc{ID: b.id, Kind: rpc.PaneBrowser, URL: b.url, Title: b.title, Created: b.created.UnixMilli()}
+	return rpc.PaneDesc{ID: b.id, Kind: rpc.PaneBrowser, URL: b.url, Name: b.name, Title: b.title, Created: b.created.UnixMilli()}
 }
 
 // visitLocked keeps url and title, and sends pane.url to the viewers

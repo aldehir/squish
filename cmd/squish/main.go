@@ -278,6 +278,9 @@ func lsCommand() *cobra.Command {
 							continue
 						}
 						title := p.Title
+						if p.Name != "" {
+							title = p.Name
+						}
 						if title == "" {
 							title = p.Command
 						}
@@ -293,10 +296,14 @@ func lsCommand() *cobra.Command {
 // browserString shows a browser pane by its url, after its title if
 // it has one.
 func browserString(p rpc.PaneDesc) string {
-	if p.Title == "" {
+	title := p.Title
+	if p.Name != "" {
+		title = p.Name
+	}
+	if title == "" {
 		return p.URL
 	}
-	return p.Title + "  " + p.URL
+	return title + "  " + p.URL
 }
 
 // workspaceState says whether a workspace is shown, by how many, or
@@ -868,7 +875,7 @@ func paneCommand() *cobra.Command {
 	}
 	text.Flags().BoolVar(&asVT, "vt", false, "print the VT that redraws it rather than plain text")
 
-	pane := &cobra.Command{Use: "pane", Short: "Split, move, focus, kill, write to, read, and navigate panes"}
+	pane := &cobra.Command{Use: "pane", Short: "Split, move, focus, kill, rename, write to, read, and navigate panes"}
 	pane.AddCommand(split, move, focus, text, navigate, &cobra.Command{
 		Use:   "kill [pane]...",
 		Short: "End panes (this one, with none given)",
@@ -896,6 +903,26 @@ func paneCommand() *cobra.Command {
 				}
 			}
 			return nil
+		},
+	}, &cobra.Command{
+		Use:   "rename [pane] <name>",
+		Short: "Name a pane (this one, by default), in place of its title",
+		Long: "Gives the pane a name, which windows show in place of the title its program\n" +
+			"sets (or its page's); an empty name gives it its title back. Without a pane,\n" +
+			"the one this console runs in ($SQUISH_PANE).",
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id := envPane()
+			if len(args) == 2 {
+				var err error
+				if id, err = rpc.ParsePaneID(args[0]); err != nil {
+					return err
+				}
+				args = args[1:]
+			} else if id.IsZero() {
+				return errNoPane
+			}
+			return call(rpc.PaneRename, rpc.PaneRenameParams{ID: id, Name: args[0]}, nil)
 		},
 	}, &cobra.Command{
 		Use:   "write [pane] <text>",
@@ -940,10 +967,16 @@ func paneCommand() *cobra.Command {
 			if d.Kind == rpc.PaneBrowser {
 				fmt.Fprintf(w, "pane\t%s\nkind\t%s\nurl\t%s\ntitle\t%s\ncreated\t%s\n",
 					d.ID, d.Kind, d.URL, d.Title, time.UnixMilli(d.Created).Format(time.RFC3339))
+				if d.Name != "" {
+					fmt.Fprintf(w, "name\t%s\n", d.Name)
+				}
 				return w.Flush()
 			}
 			fmt.Fprintf(w, "pane\t%s\ncommand\t%s\ntitle\t%s\npwd\t%s\nsize\t%dx%d\npid\t%d\ncreated\t%s\n",
 				d.ID, d.Command, d.Title, d.Pwd, d.Cols, d.Rows, d.PID, time.UnixMilli(d.Created).Format(time.RFC3339))
+			if d.Name != "" {
+				fmt.Fprintf(w, "name\t%s\n", d.Name)
+			}
 			for _, r := range d.Status {
 				fmt.Fprintf(w, "status\t%q state %d progress %d\n", r.ID, r.State, r.Progress)
 			}

@@ -629,9 +629,10 @@ type started struct {
 	spec *rpc.PaneSpec
 	// command is what runs: the spec's, or the default shell.
 	command string
-	// run is the command as asked ("" for the shell); title and created
-	// are a restored pane's, from the model.
+	// run is the command as asked ("" for the shell); name, title, and
+	// created are a restored pane's, from the model.
 	run     string
+	name    string
 	title   string
 	created time.Time
 	size    Size
@@ -747,7 +748,7 @@ func (s *Server) addPaneLocked(t *tab, st *started) pane {
 	if st.spec.Kind == rpc.PaneBrowser {
 		b := newBrowserPane(s, st.id, st.spec.URL)
 		b.tab = t
-		b.title = st.title
+		b.name, b.title = st.name, st.title
 		if !st.created.IsZero() {
 			b.created = st.created
 		}
@@ -761,6 +762,7 @@ func (s *Server) addPaneLocked(t *tab, st *started) pane {
 	}
 	p := newPane(s, st.id, st.command, st.size, st.pty, st.term)
 	p.tab = t
+	p.name = st.name
 	p.asked, p.env = st.run, st.spec.Env
 	p.token, p.pending = st.token, st.pending
 	p.resumedOwn = st.pending != nil && st.pending.First
@@ -1267,6 +1269,25 @@ func (s *Server) paneKill(_ *callCtx, p rpc.PaneParams) (rpc.Empty, error) {
 		return rpc.Empty{}, errNoPane
 	}
 	pn.kill()
+	return rpc.Empty{}, nil
+}
+
+// paneRename gives a pane a name, which it goes by in place of its
+// title, or with none its title back: its viewers and the subscribers
+// hear.
+func (s *Server) paneRename(_ *callCtx, p rpc.PaneRenameParams) (rpc.Empty, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pn := s.paneLocked(p.ID)
+	if pn == nil {
+		return rpc.Empty{}, errNoPane
+	}
+	pn.setName(p.Name)
+	var ws *workspace
+	if t := pn.tabOf(); t != nil {
+		ws = t.ws
+	}
+	s.emitLocked(rpc.EvPaneRenamed, rpc.PaneRenamedParams{ID: pn.paneID(), Name: p.Name}, ws)
 	return rpc.Empty{}, nil
 }
 

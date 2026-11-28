@@ -537,6 +537,9 @@ pub const Sink = struct {
     /// A browser pane's new url (pane.url). Its page's title comes as a
     /// `title` notice (pane.title).
     url: *const fn (ctx: *anyopaque, url: []const u8) void,
+    /// The pane's new name (pane.renamed): empty for none, when it goes
+    /// by its title again.
+    name: *const fn (ctx: *anyopaque, name: []const u8) void,
     /// The pane is gone from us: its child exited (`why` null), or the
     /// workspace or connection was lost (why says how).
     ended: *const fn (ctx: *anyopaque, why: ?[]const u8) void,
@@ -605,12 +608,15 @@ pub const Arrival = struct {
     /// A browser's page and its title, as squish last heard. Owned.
     url: []const u16 = &.{},
     title: []const u16 = &.{},
+    /// The name it was given (pane.rename), if any. Owned.
+    name: []const u16 = &.{},
 
     pub fn deinit(self: *Arrival, alloc: Allocator) void {
         alloc.free(self.command);
         freeStatus(alloc, self.status);
         alloc.free(self.url);
         alloc.free(self.title);
+        alloc.free(self.name);
     }
 };
 
@@ -931,9 +937,11 @@ pub const Json = struct {
         kind: []const u8 = "",
         url: []const u8 = "",
         title: []const u8 = "",
+        name: []const u8 = "",
         command: []const u8 = "",
         status: []const Status = &.{},
     };
+    const PaneRenamed = struct { id: PaneRef, name: []const u8 = "" };
     const PaneURL = struct { id: PaneRef, url: []const u8 = "" };
     const PaneTitle = struct { id: PaneRef, title: []const u8 = "" };
     const Status = struct { id: []const u8 = "", state: u8 = 0, progress: i8 = -1 };
@@ -999,22 +1007,26 @@ const Pending = struct {
     status: []StatusRecord = &.{},
     url: []const u16 = &.{},
     title: []const u16 = &.{},
+    name: []const u16 = &.{},
     /// Handed to `arrivals` already.
     arrived: bool = false,
     /// A browser's latest url and title (pane.url, pane.title) since it
-    /// attached, for the sink. Owned.
+    /// attached, and either's name (pane.renamed), for the sink. Owned.
     next_url: ?[]u8 = null,
     next_title: ?[]u8 = null,
+    next_name: ?[]u8 = null,
 
     fn deinit(self: *Pending, alloc: Allocator) void {
         self.kept.deinit(alloc);
         if (self.next_url) |u| alloc.free(u);
         if (self.next_title) |t| alloc.free(t);
+        if (self.next_name) |n| alloc.free(n);
         if (!self.arrived) {
             alloc.free(self.command);
             freeStatus(alloc, self.status);
             alloc.free(self.url);
             alloc.free(self.title);
+            alloc.free(self.name);
         }
     }
 
@@ -1045,6 +1057,7 @@ const Pending = struct {
         }
         if (self.next_url) |u| sink.url(sink.ctx, u);
         if (self.next_title) |t| sink.notice(sink.ctx, titleNotice(t));
+        if (self.next_name) |n| sink.name(sink.ctx, n);
     }
 };
 
@@ -1770,6 +1783,14 @@ pub fn renameWorkspace(self: *Daemon, ws: u32, name: []const u16) !void {
     _ = try self.call("workspace.rename", .{ .id = ws, .name = utf8 });
 }
 
+/// Name pane `pane`, in place of its title; with an empty name it goes
+/// by its title again. The name comes back as pane.renamed. UI thread.
+pub fn renamePane(self: *Daemon, pane: PaneRef, name: []const u16) !void {
+    const utf8 = try commandUtf8(self.alloc, name);
+    defer self.alloc.free(utf8);
+    _ = try self.call("pane.rename", .{ .id = pane, .name = utf8 });
+}
+
 /// Whether workspace `ws` is attached here. Any thread.
 fn isAttached(self: *Daemon, ws: u32) bool {
     win32.AcquireSRWLockExclusive(&self.lock);
@@ -2259,6 +2280,7 @@ fn notified(self: *Daemon, a: Allocator, method: []const u8, params: std.json.Va
         @"pane.exited",
         @"pane.url",
         @"pane.title",
+        @"pane.renamed",
         @"workspace.changed",
         @"workspace.detached",
         @"workspace.open",
@@ -2325,6 +2347,8 @@ fn notified(self: *Daemon, a: Allocator, method: []const u8, params: std.json.Va
             errdefer self.alloc.free(url);
             const title = try toUtf16(self.alloc, p.title);
             errdefer self.alloc.free(title);
+            const name = try toUtf16(self.alloc, p.name);
+            errdefer self.alloc.free(name);
             const status = try self.alloc.alloc(StatusRecord, p.status.len);
             var made: usize = 0;
             errdefer freeStatus(self.alloc, status[0..made]);
@@ -2347,6 +2371,7 @@ fn notified(self: *Daemon, a: Allocator, method: []const u8, params: std.json.Va
                     self.alloc.free(command);
                     self.alloc.free(url);
                     self.alloc.free(title);
+                    self.alloc.free(name);
                     freeStatus(self.alloc, status);
                     return;
                 },
@@ -2357,7 +2382,17 @@ fn notified(self: *Daemon, a: Allocator, method: []const u8, params: std.json.Va
                 .status = status,
                 .url = url,
                 .title = title,
+                .name = name,
             } } };
+        },
+        .@"pane.renamed" => {
+            const p = try std.json.parseFromValueLeaky(Json.PaneRenamed, a, params, json_opts);
+            win32.AcquireSRWLockExclusive(&self.lock);
+            defer win32.ReleaseSRWLockExclusive(&self.lock);
+            if (self.panes.getPtr(p.id)) |slot| switch (slot.state) {
+                .pending => |*pend| try Pending.latest(self.alloc, &pend.next_name, p.name),
+                .live => |sink| sink.name(sink.ctx, p.name),
+            };
         },
         // A browser pane's, to its viewers: its session follows.
         .@"pane.url" => {
@@ -2610,6 +2645,7 @@ fn arriveLocked(self: *Daemon, node: Node) !void {
                 .status = pend.status,
                 .url = pend.url,
                 .title = pend.title,
+                .name = pend.name,
             });
             pend.arrived = true;
         },
@@ -3508,10 +3544,20 @@ test "a browser pane arrives with its url and title, and what comes before it's 
     try notify(&d, a, "pane.title",
         \\{"id":"1.1.2","title":"B"}
     );
+    try notify(&d, a, "pane.renamed",
+        \\{"id":"1.1.2","name":"docs"}
+    );
     const Got = struct {
         urls: [4][]const u8 = undefined,
         n_urls: usize = 0,
         title: []const u8 = "",
+        name: []const u8 = "",
+
+        fn named(ctx: *anyopaque, n: []const u8) void {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            std.testing.allocator.free(self.name);
+            self.name = std.testing.allocator.dupe(u8, n) catch unreachable;
+        }
 
         fn url(ctx: *anyopaque, u: []const u8) void {
             const self: *@This() = @ptrCast(@alignCast(ctx));
@@ -3534,6 +3580,7 @@ test "a browser pane arrives with its url and title, and what comes before it's 
     defer {
         for (got.urls[0..got.n_urls]) |u| alloc.free(u);
         alloc.free(got.title);
+        alloc.free(got.name);
     }
     d.adopt(.{ .ws = 1, .tab = 1, .n = 2 }, .{
         .ctx = &got,
@@ -3542,12 +3589,19 @@ test "a browser pane arrives with its url and title, and what comes before it's 
         .notice = Got.notice,
         .copied = Got.copied,
         .url = Got.url,
+        .name = Got.named,
         .ended = Got.ended,
         .link = Got.link,
     });
     try std.testing.expectEqual(@as(usize, 1), got.n_urls);
     try std.testing.expectEqualStrings("https://example.org/b", got.urls[0]);
     try std.testing.expectEqualStrings("B", got.title);
+    try std.testing.expectEqualStrings("docs", got.name);
+    // Its name gone, live: it goes by its title again.
+    try notify(&d, a, "pane.renamed",
+        \\{"id":"1.1.2","name":""}
+    );
+    try std.testing.expectEqualStrings("", got.name);
     try notify(&d, a, "pane.url",
         \\{"id":"1.1.2","url":"https://example.org/c"}
     );

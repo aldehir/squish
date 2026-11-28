@@ -65,9 +65,11 @@ type ModelTab struct {
 // asked for ("" for the shell), its environment, and the directory its
 // shell last reported (none if it never did, or it's another host's),
 // and what a program in it said resumes it; a browser's url and title.
+// Either's name, if it was renamed.
 type ModelPane struct {
 	ID      rpc.PaneID        `json:"id"`
 	Kind    rpc.PaneKind      `json:"kind,omitempty"`
+	Name    string            `json:"name,omitempty"`
 	Command string            `json:"command,omitempty"`
 	Cwd     string            `json:"cwd,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
@@ -195,7 +197,7 @@ func (s *Server) modelLocked() *Model {
 func (p *Pane) model() ModelPane {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	m := ModelPane{ID: p.id, Command: p.asked, Env: p.env, Created: p.created.UnixMilli(), Size: p.size}
+	m := ModelPane{ID: p.id, Name: p.name, Command: p.asked, Env: p.env, Created: p.created.UnixMilli(), Size: p.size}
 	if !p.done {
 		pwd, _ := p.term.Pwd()
 		m.Cwd = pwdPath(pwd, localHost())
@@ -210,7 +212,7 @@ func (p *Pane) model() ModelPane {
 func (b *BrowserPane) model() ModelPane {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return ModelPane{ID: b.id, Kind: rpc.PaneBrowser, Created: b.created.UnixMilli(), URL: b.url, Title: b.title}
+	return ModelPane{ID: b.id, Kind: rpc.PaneBrowser, Name: b.name, Created: b.created.UnixMilli(), URL: b.url, Title: b.title}
 }
 
 // writeModel writes m as model.json, whole: to a temp file, then over
@@ -417,7 +419,7 @@ func (s *Server) relaunch(mp ModelPane) (*started, error) {
 	if st.term != nil {
 		st.term.Write([]byte(banner))
 	}
-	st.title = mp.Title
+	st.name, st.title = mp.Name, mp.Title
 	if mp.Created != 0 {
 		st.created = time.UnixMilli(mp.Created)
 	}

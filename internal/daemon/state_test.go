@@ -81,6 +81,9 @@ func TestModelWrittenAndRestored(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.absorb(a)
+	if err := h.connect().Call(rpc.PaneRename, rpc.PaneRenameParams{ID: pane, Name: "build"}, nil); err != nil {
+		t.Fatal(err)
+	}
 	cwd := t.TempDir()
 	h.pty(0).emit("\x1b]7;file://localhost/" + filepath.ToSlash(cwd) + "\x1b\\")
 	m := waitModel(t, dir, func(m *Model) bool {
@@ -169,8 +172,8 @@ func TestModelWrittenAndRestored(t *testing.T) {
 	for _, p := range list.Panes {
 		ids[p.ID] = p
 	}
-	if _, ok := ids[pane]; !ok {
-		t.Errorf("pane %s not restored", pane)
+	if p, ok := ids[pane]; !ok || p.Name != "build" {
+		t.Errorf("pane %s not restored with its name: %+v", pane, p)
 	}
 	if b, ok := ids[bc.Pane]; !ok || b.Kind != rpc.PaneBrowser || b.URL != "http://example/" {
 		t.Errorf("browser %s: %+v", bc.Pane, b)

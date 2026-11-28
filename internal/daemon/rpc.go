@@ -81,6 +81,7 @@ var methods = map[string]handler{
 	rpc.PaneFind:        method((*Server).paneFind),
 	rpc.PaneMove:        method((*Server).paneMove),
 	rpc.PaneKill:        method((*Server).paneKill),
+	rpc.PaneRename:      method((*Server).paneRename),
 	rpc.PaneWrite:       method((*Server).paneWrite),
 	rpc.PaneText:        method((*Server).paneText),
 	rpc.PaneInfo:        method((*Server).paneInfo),

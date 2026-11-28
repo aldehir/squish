@@ -317,7 +317,10 @@ a pane ends it. Any number of windows can attach one workspace; each
 gets its own frames, a pane takes the smallest window's size, input
 comes from any of them, and the active tab, focused pane, and zoom are
 the daemon's, shared by all. Each sidebar row is a tab, drawn as its tree of panes,
-each under a title strip whose buttons split it or zoom it. Dragging the
+each under a title strip whose buttons split it or zoom it; a double
+click on the title names the pane in its place (`pane.rename`: the
+daemon keeps the name, every window shows it, and emptied the title is
+back), and one on the rest of the strip zooms it. Dragging the
 gap between panes resizes them, and dragging a corner where gaps meet
 resizes both ways; dragging a pane by its strip moves it beside another,
 along a side of the tab, or into another's place.
@@ -429,6 +432,11 @@ so; the host's button reconnects, reattaches, and replaces them.
 - **`SQUISH_WORKSPACE` is in every pane's shell**, so a `squish-gui`
   started from a pane shows that pane's workspace alone, as the
   variable has always meant, rather than what the last window showed.
+- **A pane is named from its strip only**: no menu entry, palette
+  command, or key starts the field, and a float's header (its focused
+  pane's title) doesn't take a double click for it. A name isn't in
+  `workspace.export`'s Lua or a `PaneSpec`, so a defined workspace
+  can't start with one.
 - **A new workspace is named `default`**, as the daemon names one made
   without a name, so two made from the sidebar look alike until
   renamed. The daemon could number them.

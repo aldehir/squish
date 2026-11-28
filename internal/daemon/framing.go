@@ -167,7 +167,7 @@ func (p *Pane) attachFramesLocked(c *conn, from PaneID) (*paneViewer, error) {
 			p.autoscrollLocked(v, false)
 		}
 	}
-	at := rpc.PaneAttachedParams{ID: p.id, MovedFrom: from, Command: p.command, Status: p.status.records()}
+	at := rpc.PaneAttachedParams{ID: p.id, MovedFrom: from, Name: p.name, Command: p.command, Status: p.status.records()}
 	c.sendForce(NoPane, notify(rpc.EvPaneAttached, at))
 	// What the client would otherwise only learn when they change.
 	if title, _ := p.term.Title(); title != "" {

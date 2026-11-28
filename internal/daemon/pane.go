@@ -21,6 +21,9 @@ type pane interface {
 	tabOf() *tab
 	setTab(t *tab)
 	renameLocked(id PaneID)
+	// setName gives it the name it goes by in place of its title
+	// (pane.rename), "" for none. Under the server's lock.
+	setName(name string)
 	attach(c *conn, size Size, from PaneID) error
 	detach(c *conn)
 	resize(c *conn, size Size)
@@ -59,7 +62,10 @@ type Pane struct {
 	term *vt.Terminal
 	// The size the pty and terminal have: the smallest its viewers asked
 	// for, or the daemon's own while none has.
-	size  Size
+	size Size
+	// The name it was given (pane.rename), which windows show in place
+	// of the program's title; "" for none.
+	name  string
 	modes []mode
 	// Copy mode's keys from the config (config.CopyKeys), as the
 	// terminal's frame source has them.
@@ -493,6 +499,12 @@ func (p *Pane) renameLocked(id PaneID) {
 	p.mu.Unlock()
 }
 
+func (p *Pane) setName(name string) {
+	p.mu.Lock()
+	p.name = name
+	p.mu.Unlock()
+}
+
 // localPwd is the directory the pane's shell last reported, as a path
 // on this machine (pwdPath), or "" if it reported none, another
 // host's, or has ended.
@@ -513,6 +525,7 @@ func (p *Pane) desc() rpc.PaneDesc {
 	d := rpc.PaneDesc{
 		ID:      p.id,
 		Command: p.command,
+		Name:    p.name,
 		Cols:    p.size.Cols,
 		Rows:    p.size.Rows,
 		Created: p.created.UnixMilli(),
