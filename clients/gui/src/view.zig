@@ -559,7 +559,8 @@ const Builder = struct {
     }
 
     /// Workspace `w`'s row: a fold arrow (its tabs are listed while
-    /// shown; with the tabs on top, a space, and none are), its name, and at the right a button to open a tab in it,
+    /// shown; with the tabs on top, a space, and none are), its name, and at the right a button to open a tab in it
+    /// (the strip's, with the tabs on top),
     /// before which a hidden workspace shows how many tabs it has, and
     /// one other windows show, an eye. Hiding, renaming, and killing it
     /// are in its context menu. Being renamed, the row is the field.
@@ -614,8 +615,11 @@ const Builder = struct {
             try items.append(self.arena, .{ .kind = .{ .icon = .{ .icon = .eye, .size = 17, .box = 20, .color = t.text_muted } } });
             try items.append(self.arena, .{ .kind = .{ .spacer = button_gap } });
         }
-        const key: []const u16 = if (self.activeGroupIs(target)) self.keys.new_tab.slice() else &.{};
-        try items.append(self.arena, .{ .id = id.with(.new_tab), .kind = .{ .icon_button = .{ .icon = .plus, .size = 17, .tip = L("New tab"), .key = key } } });
+        // With the tabs on top, the strip has the button.
+        if (!top) {
+            const key: []const u16 = if (self.activeGroupIs(target)) self.keys.new_tab.slice() else &.{};
+            try items.append(self.arena, .{ .id = id.with(.new_tab), .kind = .{ .icon_button = .{ .icon = .plus, .size = 17, .tip = L("New tab"), .key = key } } });
+        }
         try items.append(self.arena, .{ .kind = .{ .spacer = button_margin } });
         return .{
             .node = .{ .id = id, .kind = .{ .row = .{

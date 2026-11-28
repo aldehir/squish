@@ -8170,6 +8170,10 @@ test "with the tabs on top, the title bar lists the active workspace's tabs, its
     built = app.view();
     try std.testing.expect(Ui.findIn(Ui.find(built, .window(.tab_strip)).?, a_id) == Ui.find(built, a_id));
     try std.testing.expect(Ui.find(built, .{ .target = .{ .pane = tabs.a.focus.id } }) == null);
+    // Nor has a workspace's row a tab button: the strip's is the one.
+    for (app.workspaces.items) |w| {
+        try std.testing.expect(Ui.find(built, .{ .target = .{ .workspace = w.key }, .part = .new_tab }) == null);
+    }
     // Between the tabs is the strip's own: not a tab (and past them
     // and the button, the caption's, `TabStrip.pastTabs`).
     const b_rect = Ui.find(built, b_id).?.rect;
