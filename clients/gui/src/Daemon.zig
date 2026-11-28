@@ -2640,6 +2640,16 @@ fn dropWorkspaceLocked(self: *Daemon, ws: u32, why: ?[]const u8) void {
         }
     }
     for (gone.items) |id| _ = self.panes.remove(id);
+    // Its tabs as they last were, if nobody took them, are nobody's now:
+    // taken after this, they'd show the workspace again.
+    var i: usize = 0;
+    while (i < self.structures.items.len) {
+        if (self.structures.items[i].id != ws) {
+            i += 1;
+            continue;
+        }
+        self.structures.orderedRemove(i).destroy(self.alloc);
+    }
 }
 
 /// A title as a notice carries it, for a browser's, which comes as JSON.
@@ -3431,6 +3441,30 @@ test "frames match the Go side's wire format" {
         0x08, 0x07, 0x06, 0x05,
         0x0c, 0x0b, 0x0a, 0x09,
     }, &b);
+}
+
+test "a workspace destroyed before its tabs were taken leaves none to take" {
+    const alloc = std.testing.allocator;
+    var d = unconnected(alloc);
+    defer d.freeState();
+    var arena: std.heap.ArenaAllocator = .init(alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Its panes ending change it, then it goes, all before a take.
+    for ([_]u32{ 1, 2 }) |ws| {
+        _ = try d.applyWorkspace(try std.json.parseFromSliceLeaky(std.json.Value, a, try std.fmt.allocPrint(a,
+            \\{{"id":{d},"name":"w","tabs":[]}}
+        , .{ws}), .{}));
+    }
+    try std.testing.expectEqual(@as(usize, 2), d.structures.items.len);
+    try d.notified(a, "workspace.destroyed", try std.json.parseFromSliceLeaky(std.json.Value, a,
+        \\{"id":1}
+    , .{}));
+    // The other's are still to take.
+    try std.testing.expectEqual(@as(usize, 1), d.structures.items.len);
+    try std.testing.expectEqual(@as(u32, 2), d.structures.items[0].id);
+    try std.testing.expect(!d.isAttached(1));
 }
 
 test "a browser pane arrives with its url and title, and what comes before it's adopted waits" {
