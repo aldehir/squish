@@ -1565,7 +1565,7 @@ pub fn hostDisconnect(self: *Daemon, host_id: u32) void {
     _ = self.call("host.disconnect", .{ .host = host_id }) catch {};
 }
 
-/// Ask for every host; the answer is a `HostEvent.hosts`. UI thread.
+/// Ask for every host; the answer is a `HostEvent.hosts`.
 pub fn hostList(self: *Daemon) void {
     const id = self.call("host.list", no_params) catch return;
     win32.AcquireSRWLockExclusive(&self.lock);
@@ -2170,6 +2170,9 @@ fn tryReconnect(self: *Daemon, buf: []u8, may_start: bool) !bool {
     if (self.remote == null) {
         var sub = try self.awaitReply(buf, try self.call("subscribe", .{ .events = .{ "host.*", "workspace.*", "config.*" } }), struct {});
         sub.deinit();
+        // A daemon started again has none of its hosts connected, and
+        // says so only when asked: what we knew of them is stale.
+        self.hostList();
     } else {
         var sub = try self.awaitReply(buf, try self.call("subscribe", .{ .events = .{"workspace.*"} }), struct {});
         sub.deinit();
