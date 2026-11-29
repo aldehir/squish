@@ -2,7 +2,9 @@
 //! rounded box with a border and a shadow; over it goes a title strip at
 //! its top that holds its title and its buttons (faint until the mouse is
 //! over one); a double click on the title puts a field in its place, to
-//! name the pane. A pane without focus is dimmed. A browser pane's strip
+//! name the pane. A pane without focus is dimmed (`pane.inactive_opacity`),
+//! and the one with it can have a border (`pane.active_border`). A
+//! browser pane's strip
 //! holds its page's title; under it goes an address row with its
 //! history buttons and URL bar, the site's icon (or a globe) at the
 //! bar's left, and until a browser draws its page, the page's title and
@@ -77,9 +79,6 @@ const badge_height = 18;
 /// sits inside it.
 const drop_rounding = 2;
 
-/// How much of a pane's background covers it while another has focus,
-/// as Ghostty's `unfocused-split-opacity` of 0.7 leaves.
-pub const dim = 0.3;
 /// How much of the ground covers a pane being dragged.
 const lifted = 0.6;
 /// The picture of a dragged pane: its scale, at most this size.
@@ -351,13 +350,32 @@ pub fn paint(ui: *const Ui, p: *Painter, node: *const Node) void {
     if (pane.browser) |b| {
         paintUrl(ui, p, urlRect(ui, node), b, pane.focused);
         if (b.still) |img| {
-            const w = ui.stroke();
+            const w = ui.pageInset();
             p.image(img, b.page.inset(w, w), 0, 1);
         } else if (!b.live) paintPage(ui, p, b);
     }
     paintSearch(ui, p, node);
     ui.paintChildren(p, node);
-    if (pane.dimmed) p.fillRounded(node.rect, ui.px(10), .{ pane.bg[0], pane.bg[1], pane.bg[2], dim });
+    const corner = ui.paneCorner();
+    // Its background over it, for what `pane.inactive_opacity` takes away.
+    const dim = 1 - ui.pane_inactive_opacity;
+    if (pane.dimmed and dim > 0) p.fillRounded(node.rect, corner, .{ pane.bg[0], pane.bg[1], pane.bg[2], dim });
+    const border = ui.px(ui.pane_active_border);
+    // The stroke's middle is what's rounded: its outside follows the pane's.
+    if (pane.dot and border > 0) {
+        const color = ui.pane_active_border_color orelse ui.theme.accent;
+        const f = node.rect;
+        if (corner > 0) {
+            p.strokeRounded(f, @max(0, corner - border / 2), border, color);
+        } else {
+            // A stroke's corners come out soft, where a square pane's are sharp.
+            const b = @min(border, @min(f.w, f.h) / 2);
+            p.fill(.{ .x = f.x, .y = f.y, .w = f.w, .h = b }, color);
+            p.fill(.{ .x = f.x, .y = f.bottom() - b, .w = f.w, .h = b }, color);
+            p.fill(.{ .x = f.x, .y = f.y + b, .w = b, .h = f.h - 2 * b }, color);
+            p.fill(.{ .x = f.right() - b, .y = f.y + b, .w = b, .h = f.h - 2 * b }, color);
+        }
+    }
 }
 
 /// The URL bar: the field being edited, with its caret and selection,

@@ -100,6 +100,13 @@ pane_radius: f32 = default_pane_radius,
 /// between them), and `pane.padding`, inside each.
 pane_margin: ?f32 = null,
 pane_padding: f32 = default_pane_padding,
+/// The configured `pane.inactive_opacity`: how much of a pane shows
+/// while another has the keys.
+pane_inactive_opacity: f32 = 0.7,
+/// The configured `pane.active_border`, in DIPs (0: none), and its
+/// color (null: the accent).
+pane_active_border: f32 = 0,
+pane_active_border_color: ?Color = null,
 /// The configured `fullscreen` table, which takes over fullscreen:
 /// null keeps the four above.
 fullscreen_gap: ?f32 = null,
@@ -209,7 +216,7 @@ pub fn frame(self: *const Ui, width: f32, height: f32) Frame {
         .notice = .{ .y = bar_h, .w = width, .h = notice_h },
         .sidebar = .{ .y = top, .w = side_w, .h = h },
         .terminal = .{ .x = side_w, .y = top, .w = width - side_w, .h = h },
-        .corner = self.px(if (self.fullscreen) self.fullscreen_radius orelse self.pane_radius else self.pane_radius),
+        .corner = self.paneCorner(),
         .inset = self.px(if (self.fullscreen) self.fullscreen_padding orelse self.pane_padding else self.pane_padding),
     };
 }
@@ -229,6 +236,19 @@ pub fn paneArea(self: *const Ui, f: *const Frame) Rect {
 pub fn paneMargin(self: *const Ui) f32 {
     const own = if (self.fullscreen) self.fullscreen_margin orelse self.pane_margin else self.pane_margin;
     return if (own) |m| self.px(m) else self.paneGap();
+}
+
+/// The radius of a pane's corners.
+pub fn paneCorner(self: *const Ui) f32 {
+    return self.px(if (self.fullscreen) self.fullscreen_radius orelse self.pane_radius else self.pane_radius);
+}
+
+/// Between a browser pane's edges and its page, which covers what's
+/// drawn under it: the pane's hairline, or the active pane's border
+/// where that's wider, whichever pane has the keys, so a page keeps its
+/// size as they move.
+pub fn pageInset(self: *const Ui) f32 {
+    return @max(self.stroke(), self.px(self.pane_active_border));
 }
 
 /// Between panes.

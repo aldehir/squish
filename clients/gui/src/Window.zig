@@ -35,7 +35,6 @@ const build_options = @import("build_options");
 const Renderer = @import("renderer/D3D11.zig");
 const Painter = Renderer.Painter;
 const Web = @import("Web.zig");
-const PaneStrip = @import("ui/widgets/PaneStrip.zig");
 const TabStrip = @import("ui/widgets/TabStrip.zig");
 const Recorder = @import("record/Recorder.zig");
 
@@ -238,6 +237,9 @@ pub fn create(alloc: Allocator, io: std.Io, config: *Config, source: Config.Sour
     self.ui.fullscreen_tabs = config.@"fullscreen-tabs";
     self.ui.pane_margin = config.@"pane-margin";
     self.ui.pane_padding = config.@"pane-padding";
+    self.ui.pane_inactive_opacity = config.@"pane-inactive-opacity";
+    self.ui.pane_active_border = config.@"pane-active-border";
+    self.ui.pane_active_border_color = activeBorderColor(config);
     self.ui.tabs = config.@"chrome-tabs";
 
     const size = self.clientSize();
@@ -357,6 +359,12 @@ fn reloadConfig(self: *Window, settings: []const u8) void {
     self.applyConfig(config);
 }
 
+/// The configured `pane.active_border_color`, as the chrome's colors are.
+fn activeBorderColor(config: *const Config) ?Ui.Color {
+    const c = config.@"pane-active-border-color" orelse return null;
+    return Renderer.Painter.rgb(@as(u24, c.r) << 16 | @as(u24, c.g) << 8 | c.b);
+}
+
 /// Make `new` the config: the chrome's theme and scale, the panes' gap
 /// and corners, the font (a new grid, when it changed), the renderer's
 /// text, every session's colors, and the layout.
@@ -386,6 +394,9 @@ fn applyConfig(self: *Window, new: Config) void {
     self.ui.fullscreen_tabs = config.@"fullscreen-tabs";
     self.ui.pane_margin = config.@"pane-margin";
     self.ui.pane_padding = config.@"pane-padding";
+    self.ui.pane_inactive_opacity = config.@"pane-inactive-opacity";
+    self.ui.pane_active_border = config.@"pane-active-border";
+    self.ui.pane_active_border_color = activeBorderColor(config);
     self.ui.setTabs(config.@"chrome-tabs");
     if (zoom_changed) self.ui.setZoom(self.dpi, config.@"chrome-scale") catch |err| log.err("chrome scale change failed: {}", .{err});
     if (fonts_changed) {
@@ -770,7 +781,7 @@ fn placeBrowsers(self: *Window) void {
     if (!app.hasTabs()) return;
     const tab = app.activeTab();
     const several = app.placed().panes.items.len > 1;
-    const border = self.ui.stroke();
+    const border = self.ui.pageInset();
     for (app.placed().panes.items) |p| {
         if (p.session.content != .browser) continue;
         const covered = app.pageCovered(p);
@@ -779,7 +790,7 @@ fn placeBrowsers(self: *Window) void {
         self.web.show(p.session, .{
             .bounds = Web.pageBounds(p.rect, border),
             .radius = @max(0, self.frame.corner - border),
-            .opacity = if (several and p.session != tab.focus) 1 - PaneStrip.dim else 1,
+            .opacity = if (several and p.session != tab.focus) self.ui.pane_inactive_opacity else 1,
             .layer = if (p.tab.float != null) .float else .ground,
         });
     }

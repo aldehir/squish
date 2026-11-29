@@ -326,7 +326,8 @@ pub const Pane = struct {
     /// It gets the keys: its title is strong, and a dot marks it while
     /// `dot`.
     focused: bool,
-    /// Several panes share the tab: the focused one gets a dot.
+    /// Several panes share the tab: the focused one gets a dot, and the
+    /// configured border.
     dot: bool = false,
     /// Another pane has focus: covered with its own background, faintly.
     dimmed: bool = false,

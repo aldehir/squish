@@ -1012,7 +1012,7 @@ const Builder = struct {
                 const b = d.source.browser() orelse break :page null;
                 const img = b.preview orelse break :page null;
                 // Where its browser shows it (`Window.placeBrowsers`).
-                const r = Web.pageBounds(p.rect, self.ui.stroke());
+                const r = Web.pageBounds(p.rect, self.ui.pageInset());
                 break :page .{ .image = img, .rect = .{
                     .x = @floatFromInt(r.left),
                     .y = @floatFromInt(r.top),

@@ -16,7 +16,10 @@
 //!   window = { padding = { x = 3, y = { 3, 6 } } },  -- points; a pair is left/top, right/bottom
 //!   chrome = { scale = 1, preview_delay = 100,  -- ms resting on a hidden tab's row before its preview
 //!              tabs = "sidebar" },         -- or "top": the active workspace's tabs in the title bar, workspaces alone in the sidebar
-//!   pane = { gap = 10, radius = 10 },      -- DIPs, like the chrome
+//!   pane = { gap = 10, radius = 10,        -- DIPs, like the chrome
+//!            inactive_opacity = 0.7,       -- of a pane while another has the keys; 1 doesn't dim it
+//!            active_border = 2,            -- DIPs, around the pane with the keys; 0 (the default) is none
+//!            active_border_color = "#3fa2f2" },  -- unset, the chrome's accent
 //!   selection = { word_chars = " \t'\"" },
 //!   clipboard = { read = "ask", write = "allow" },
 //!   ssh = { terminfo = true },
@@ -83,6 +86,15 @@ pub const Tabs = enum { sidebar, top };
 /// where its title strip is), in DIPs, under `window-padding`. From 0
 /// to 64.
 @"pane-padding": f32 = 10,
+/// How much of a pane shows while another has the keys, the rest its
+/// own background over it (Ghostty's `unfocused-split-opacity`). From
+/// 0.15 to 1, which doesn't dim it.
+@"pane-inactive-opacity": f32 = 0.7,
+/// The width of a border around the pane with the keys, while its tab
+/// shows several, in DIPs. From 0 (none) to 8.
+@"pane-active-border": f32 = 0,
+/// That border's color. Null is the chrome's accent.
+@"pane-active-border-color": ?RGB = null,
 /// Fullscreen's own of the four above, in the same units and ranges.
 /// Null takes the window's; for the margins, with none there either,
 /// fullscreen's gap.
@@ -545,6 +557,16 @@ fn setJson(self: *Config, alloc: Allocator, section: anytype, name: []const u8, 
             self.@"pane-margin" = try gapOf(value);
         } else if (eql(u8, name, "padding")) {
             self.@"pane-padding" = try gapOf(value);
+        } else if (eql(u8, name, "inactive_opacity")) {
+            const opacity = try floatOf(value);
+            if (!(opacity >= 0.15 and opacity <= 1)) return error.InvalidValue;
+            self.@"pane-inactive-opacity" = opacity;
+        } else if (eql(u8, name, "active_border")) {
+            const width = try floatOf(value);
+            if (!(width >= 0 and width <= 8)) return error.InvalidValue;
+            self.@"pane-active-border" = width;
+        } else if (eql(u8, name, "active_border_color")) {
+            self.@"pane-active-border-color" = try RGB.parse(try stringOf(value));
         } else return error.UnknownKey,
         .fullscreen => if (eql(u8, name, "gap")) {
             self.@"fullscreen-gap" = try gapOf(value);
@@ -838,6 +860,27 @@ test "padding, word chars, theme, clipboard, and bad values keep defaults" {
     try std.testing.expectEqual(null, pane.@"pane-margin");
     try std.testing.expectEqual(10, pane.@"pane-padding");
     try std.testing.expectEqual(0, pane.errors.items.len);
+    // Panes without the keys dim as Ghostty's, and the one with them
+    // has no border, until they're set.
+    try std.testing.expectEqual(0.7, pane.@"pane-inactive-opacity");
+    try std.testing.expectEqual(0, pane.@"pane-active-border");
+    try std.testing.expectEqual(null, pane.@"pane-active-border-color");
+    var lit = try testConfig(
+        \\{"pane": {"inactive_opacity": 1, "active_border": 2, "active_border_color": "#ff8800"}}
+    );
+    defer lit.deinit();
+    try std.testing.expectEqual(1, lit.@"pane-inactive-opacity");
+    try std.testing.expectEqual(2, lit.@"pane-active-border");
+    try std.testing.expectEqual(RGB{ .r = 0xff, .g = 0x88, .b = 0 }, lit.@"pane-active-border-color".?);
+    try std.testing.expectEqual(0, lit.errors.items.len);
+    var unlit = try testConfig(
+        \\{"pane": {"inactive_opacity": 0, "active_border": 9, "active_border_color": 3}}
+    );
+    defer unlit.deinit();
+    try std.testing.expectEqual(0.7, unlit.@"pane-inactive-opacity");
+    try std.testing.expectEqual(0, unlit.@"pane-active-border");
+    try std.testing.expectEqual(null, unlit.@"pane-active-border-color");
+    try std.testing.expectEqual(3, unlit.errors.items.len);
     // Fullscreen takes the window's until it's given its own.
     try std.testing.expectEqual(null, pane.@"fullscreen-gap");
     try std.testing.expectEqual(null, pane.@"fullscreen-radius");

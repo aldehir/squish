@@ -329,7 +329,10 @@ one without applying it.
                tabs = "sidebar" },   -- "top": the active workspace's tabs in the title bar, the sidebar lists workspaces
     pane = { gap = 10, radius = 10,  -- DIPs between panes and of their corners; 0 tiles them square
              margin = 10,           -- around the panes, to the chrome and the window's edges (unset: gap)
-             padding = 10 },         -- inside each pane, around its grid, under window.padding
+             padding = 10,           -- inside each pane, around its grid, under window.padding
+             inactive_opacity = 0.7, -- of a pane while another has the keys, 0.15 to 1 (1: not dimmed)
+             active_border = 2,      -- DIPs, around the pane with the keys while several show, 0 to 8 (unset: 0, none)
+             active_border_color = "#3fa2f2" },  -- that border's (unset: the chrome's accent)
     fullscreen = { gap = 10, radius = 10, margin = 10, padding = 10, -- pane's four, fullscreen (F11); each unset takes pane's
                    tabs = false },   -- true: fullscreen keeps the title bar's tabs (chrome.tabs = "top")
     browser = { idle = 600 },        -- seconds a hidden browser pane stays open (0: always)
